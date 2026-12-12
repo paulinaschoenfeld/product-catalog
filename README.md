@@ -1,0 +1,769 @@
+# Product Catalog Management System
+
+## 1. Project Overview
+
+A fullstack application for managing an e-commerce product catalog. The system allows users to categorize products, manage dynamic product attributes, validate product completeness, and perform individual and bulk product updates.
+
+The main architectural challenges addressed by this project are:
+
+- Dynamic and inherited product attributes.
+- Hierarchical categories of arbitrary depth.
+- Data integrity and business rule enforcement.
+- Concurrent product editing.
+- Efficient handling of large datasets.
+- Scalable dictionary value management.
+- Consistent individual and bulk product updates.
+
+The application is designed with maintainability, data consistency, usability, and performance in mind.
+
+## 2. Technology Stack
+
+### Backend
+
+| Technology | Purpose |
+|---|---|
+| Java 21 | Backend programming language |
+| Spring Boot | Application framework |
+| Spring Data JPA | Data persistence |
+| Hibernate | ORM and optimistic locking |
+| PostgreSQL | Relational database |
+| Flyway | Database schema migrations |
+| JUnit | Automated testing |
+| Testcontainers | Database integration testing |
+
+### Frontend
+
+| Technology | Purpose |
+|---|---|
+| React | UI framework |
+| TypeScript | Static typing |
+| Vite | Build tool and development server |
+| Material UI (MUI) | UI component library |
+| MUI X Community | Data grid and category tree |
+| TanStack Query | Server state management |
+| React Router | Routing and URL state management |
+| React Hook Form | Dynamic forms and validation |
+
+### Infrastructure
+
+| Technology | Purpose |
+|---|---|
+| Docker | Application containerization |
+| Docker Compose | Local environment orchestration |
+| Git | Version control |
+
+## 3. Technology Choices and Rationale
+
+### 3.1 Java and Spring Boot
+
+Java 21 and Spring Boot were selected because they provide a mature ecosystem for developing maintainable, transactional business applications.
+
+Spring Boot provides integration with persistence, validation, transaction management, REST APIs, and automated testing.
+
+Java 21 is an LTS release and provides a stable foundation for the application.
+
+### 3.2 PostgreSQL
+
+PostgreSQL was selected because the domain contains multiple relationships and requires strong data integrity guarantees.
+
+The main reasons for choosing a relational database are:
+
+- Foreign key constraints.
+- Unique constraints.
+- ACID transactions.
+- Recursive queries for hierarchical categories.
+- Flexible indexing strategies.
+- Support for efficient filtering and aggregation.
+- Reliable concurrency control.
+
+**Alternative considered:** A document-oriented database, such as MongoDB, could simplify the storage of dynamic product attributes. However, the strong relationships between products, categories, attributes, and dictionaries make a relational database a better fit for this domain.
+
+### 3.3 Spring Data JPA and Hibernate
+
+Spring Data JPA reduces the amount of boilerplate required for standard persistence operations.
+
+Hibernate provides entity mapping, transaction-aware persistence, and optimistic locking through the `@Version` annotation.
+
+However, ORM abstractions will not be used at the expense of performance. Native SQL queries or dedicated projections may be introduced for complex filtering, recursive queries, aggregations, and bulk operations.
+
+### 3.4 Flyway
+
+Database schema changes will be managed through versioned Flyway migrations.
+
+This ensures that database structures, constraints, and indexes are reproducible across environments.
+
+Automatic Hibernate schema generation is not intended to be the primary schema management mechanism.
+
+### 3.5 React, TypeScript, and Vite
+
+React and TypeScript provide a component-based and type-safe foundation for building the application.
+
+TypeScript is particularly useful in this domain because product attributes have multiple types and the product form is generated dynamically.
+
+Vite was selected for its straightforward configuration and fast development feedback loop.
+
+### 3.6 Material UI
+
+Material UI was selected to provide a consistent, accessible, and familiar user interface without implementing common UI components from scratch.
+
+The application is primarily a business-oriented data management tool. Therefore, functionality, usability, and consistency take priority over a highly customized visual design.
+
+MUI and MUI X Community provide components suitable for the application, including:
+
+- Data grids.
+- Category trees.
+- Autocomplete fields.
+- Dialogs.
+- Form inputs.
+- Progress indicators.
+- Notifications.
+
+Only freely available components are intended to be used.
+
+### 3.7 TanStack Query
+
+TanStack Query was selected to manage server state independently from local UI state.
+
+The application contains multiple data sources, including products, categories, attribute definitions, and dictionary values.
+
+TanStack Query provides:
+
+- Query caching.
+- Loading and error state management.
+- Query invalidation.
+- Data refetching.
+- Mutation management.
+- Query dependency management.
+- Support for paginated data fetching.
+
+This reduces manual synchronization between forms, product lists, and server responses.
+
+**Alternative considered:** Managing asynchronous requests directly through React hooks would reduce the number of dependencies but require additional custom logic for caching, synchronization, loading states, and refetching.
+
+### 3.8 React Router
+
+React Router will be used for navigation and URL-based state management.
+
+Product list filters, sorting, and pagination will be represented by URL query parameters.
+
+Example:
+
+`/products?categoryId=12&status=ACTIVE&sort=name&page=2`
+
+This allows users to refresh the application without losing their current list configuration and to share a direct link to a filtered view.
+
+### 3.9 React Hook Form
+
+React Hook Form was selected because the product form is dynamic and depends on the selected category and its inherited attributes.
+
+The library provides mechanisms for:
+
+- Dynamic form fields.
+- Field validation.
+- Form state management.
+- Dirty state tracking.
+- Handling multiple attribute values.
+- Integration with controlled Material UI components.
+
+Backend validation remains authoritative. Frontend validation improves usability but does not replace business rule enforcement on the server.
+
+### 3.10 Frontend State Management
+
+Application state is divided into three categories:
+
+| State type | Responsible technology |
+|---|---|
+| Server state | TanStack Query |
+| Navigation, filters, sorting, pagination | React Router |
+| Form state | React Hook Form |
+| Local UI state | React hooks |
+
+A global state management library such as Redux or Zustand is not currently considered necessary.
+
+This separation reduces complexity and avoids duplicating state across multiple mechanisms.
+
+## 4. Data Model
+
+The application uses a relational data model with an Entity-Attribute-Value (EAV) approach for dynamic product attributes.
+
+The model consists of seven main tables.
+
+### 4.1 CATEGORY
+
+Represents a product category.
+
+| Column | Description |
+|---|---|
+| `id` | Primary key |
+| `name` | Category name |
+| `parent_id` | Nullable foreign key referencing CATEGORY |
+
+Categories form a tree using a self-referencing parent relationship.
+
+Root categories have no parent.
+
+This approach supports arbitrary nesting depth without requiring schema changes.
+
+**Alternative considered:** A closure table or materialized path could improve certain hierarchical queries but would introduce additional storage and maintenance complexity.
+
+Given the expected volume of approximately 500 categories, a self-referencing relationship combined with recursive queries is considered sufficient as an initial solution.
+
+### 4.2 ATTRIBUTE
+
+Represents a reusable attribute definition.
+
+| Column | Description |
+|---|---|
+| `code` | Primary key |
+| `name` | Human-readable attribute name |
+| `type` | Attribute data type |
+| `multi_valued` | Indicates whether multiple values are allowed |
+| `dictionary_id` | Nullable foreign key referencing DICTIONARY |
+
+Supported attribute types:
+
+- `TEXT`
+- `NUMBER`
+- `BOOLEAN`
+- `DICTIONARY`
+
+Attribute definitions are separated from category assignments, allowing the same attribute to be reused across multiple categories.
+
+Attribute codes are treated as stable identifiers.
+
+### 4.3 CATEGORY_ATTRIBUTE
+
+Represents the relationship between a category and an attribute.
+
+| Column | Description |
+|---|---|
+| `category_id` | Primary key component and foreign key |
+| `attribute_code` | Primary key component and foreign key |
+| `required` | Indicates whether the attribute is mandatory |
+
+The composite primary key consists of `category_id` and `attribute_code`.
+
+The `required` flag is stored in this relationship rather than in the attribute definition.
+
+This allows an attribute to be mandatory in one category and optional in another.
+
+The `multi_valued` property remains part of the attribute definition because it describes the nature of the attribute itself.
+
+### 4.4 PRODUCT
+
+Represents a catalog product.
+
+| Column | Description |
+|---|---|
+| `ean` | Primary key and unique product identifier |
+| `name` | Product name |
+| `category_id` | Foreign key referencing CATEGORY |
+| `status` | Product status |
+| `updated_at` | Last modification timestamp |
+| `version` | Optimistic locking version |
+
+Supported statuses:
+
+- `DRAFT`
+- `ACTIVE`
+
+EAN is stored as a string rather than a numeric value to preserve leading zeros and reflect its purpose as an identifier.
+
+Using EAN as a primary key assumes that it remains immutable after product creation. A surrogate product ID would be an alternative if EAN modification became a business requirement.
+
+### 4.5 PRODUCT_ATTRIBUTE
+
+Stores individual attribute values assigned to products.
+
+| Column | Description |
+|---|---|
+| `id` | Primary key |
+| `product_ean` | Foreign key referencing PRODUCT |
+| `attribute_code` | Foreign key referencing ATTRIBUTE |
+| `text_value` | Nullable text value |
+| `number_value` | Nullable numeric value |
+| `boolean_value` | Nullable boolean value |
+| `dictionary_value_id` | Nullable foreign key referencing DICTIONARY_VALUE |
+
+Each record represents one attribute value.
+
+Only the value column corresponding to the attribute type may be populated.
+
+A dedicated primary key allows multiple values of the same attribute to be assigned to a single product.
+
+For example, a book with two authors can contain two records referencing the same product and attribute definition.
+
+Single-valued attributes must not contain more than one value per product.
+
+Using separate typed columns instead of a generic string column preserves data types and simplifies validation.
+
+**Alternative considered:** Storing dynamic attributes in a JSONB column could simplify product retrieval. However, the relational EAV model provides a clearer structure for dictionary relationships, attribute-level filtering, and integrity validation.
+
+### 4.6 DICTIONARY
+
+Represents a reusable collection of allowed values.
+
+| Column | Description |
+|---|---|
+| `id` | Primary key |
+| `name` | Dictionary name |
+
+Examples include publishers, brands, languages, and colors.
+
+A dictionary is separated from its values and attribute definitions to allow multiple attributes to reuse the same collection of allowed values.
+
+### 4.7 DICTIONARY_VALUE
+
+Represents an individual allowed dictionary value.
+
+| Column | Description |
+|---|---|
+| `id` | Primary key |
+| `dictionary_id` | Foreign key referencing DICTIONARY |
+| `value` | Human-readable value |
+
+Dictionary values must be unique within a dictionary.
+
+Uniqueness is case-insensitive and ignores leading and trailing whitespace.
+
+For example, `Znak`, `ZNAK`, and ` Znak ` are considered duplicates.
+
+This rule will be enforced at the database level using a unique index on the dictionary identifier and normalized value, preventing duplicates even when multiple users attempt to create the same value concurrently.
+
+## 5. Business Rules
+
+### 5.1 Category Attribute Inheritance
+
+Products inherit attributes defined by their assigned category and all its ancestors.
+
+For example:
+
+- Books — Author, Publisher.
+- Literature — Language.
+- Crime Fiction — Number of Pages.
+
+A product assigned to Crime Fiction inherits all four attributes.
+
+Inherited attribute definitions are not duplicated in the database.
+
+If the same attribute is defined at multiple levels, it is included only once in the effective attribute set.
+
+A required attribute inherited from a parent category cannot become optional in a descendant category.
+
+Category hierarchies must not contain cycles.
+
+### 5.2 Product Completeness
+
+Product completeness is calculated as the number of populated required attributes divided by the total number of required attributes applicable to the product.
+
+For example, a product with seven populated required attributes out of nine has a completeness of `7/9`.
+
+The following rules apply:
+
+- Only required attributes affect completeness.
+- Multiple values of one attribute count as one populated attribute.
+- Empty or whitespace-only text is not considered populated.
+- Boolean `false` is a valid populated value.
+- Numeric zero is a valid populated value.
+- Dictionary values must belong to the correct dictionary.
+- A product without required attributes is considered complete.
+
+Completeness is calculated dynamically rather than stored as a separate database field.
+
+This avoids redundant state and potential inconsistencies.
+
+The initial implementation should calculate completeness efficiently for products returned by the current page rather than processing every product in the catalog.
+
+### 5.3 Product Status and Data Integrity
+
+Products in the `DRAFT` status may have missing required attributes.
+
+Products in the `ACTIVE` status must always have all required attributes populated with valid values.
+
+This is a permanent business invariant, not merely a validation rule applied during activation.
+
+It must be enforced during:
+
+- Product creation.
+- Product updates.
+- Status changes.
+- Category changes.
+- Attribute value updates and removal.
+- Bulk operations.
+
+An operation that would leave an active product incomplete must be rejected.
+
+Users may explicitly change a product to `DRAFT` if they need to save incomplete data.
+
+The application must never silently change a product's status as a side effect of an invalid update.
+
+Business validation and persistence must occur within an appropriate transactional boundary.
+
+Changes to category hierarchies or attribute definitions would also need to preserve this invariant if administrative functionality were introduced in the future.
+
+### 5.4 Category Changes
+
+When a product is assigned to a different category:
+
+- Values of attributes applicable to both categories are preserved.
+- Values of attributes that are no longer applicable are removed.
+- Newly applicable attributes become available in the product form.
+- Required attributes of the new category are validated before saving.
+
+**The user must be warned about potential data loss before confirming a category change that removes existing attribute values.**
+
+The frontend should clearly identify affected attributes and allow the user to cancel the operation.
+
+The backend remains responsible for determining which attributes are applicable to the new category.
+
+For active products, category changes that would result in incomplete data are rejected unless the missing values are supplied or the user explicitly changes the product status to `DRAFT`.
+
+**Alternative considered:** Preserving values of attributes that no longer belong to the product category could prevent accidental data loss but would introduce hidden data, ambiguous filtering behavior, and additional complexity.
+
+Removing obsolete values after explicit user confirmation keeps the data model consistent and predictable.
+
+### 5.5 Dictionary Management
+
+Dictionary values can be created directly from the product form without navigating to a separate management view.
+
+Values are validated and checked for uniqueness before being accepted.
+
+Large dictionaries must not be loaded entirely into the browser.
+
+The frontend will use searchable autocomplete components supported by server-side filtering and pagination or limited result sets.
+
+For multi-valued dictionary attributes, the user will be able to select multiple dictionary entries.
+
+## 6. Concurrency Control
+
+The application uses optimistic locking to prevent lost updates when multiple users edit the same product concurrently.
+
+The PRODUCT entity contains a version field managed through JPA's `@Version` mechanism.
+
+When a user retrieves a product, its current version is included in the response.
+
+The version is submitted with subsequent update requests.
+
+If the product has changed in the meantime, the update is rejected with HTTP `409 Conflict`.
+
+The frontend should inform the user that the product has been modified and provide a way to retrieve its latest version.
+
+Optimistic locking was selected because users are expected to read products more frequently than they modify the same product concurrently.
+
+**Alternative considered:** Pessimistic locking could prevent concurrent modifications by locking database records. However, maintaining locks during user interaction would be impractical and could reduce concurrency.
+
+Special care must be taken to ensure that:
+
+- Attribute value modifications also increment the parent product version.
+- Bulk updates participate in concurrency control.
+- The version submitted by the client is properly validated.
+- Validation and persistence are performed consistently within transactions.
+
+Native SQL and bulk JPQL updates do not automatically provide the same optimistic locking behavior as individual managed entity updates. Therefore, concurrency control must be explicitly handled for such operations.
+
+## 7. Bulk Operations
+
+The application supports bulk attribute updates for products selected individually or through the current list filters.
+
+Two selection modes are supported:
+
+- Explicit selection of individual products.
+- Selection of all products matching the current filters.
+
+For large filtered selections, the frontend should send the selection criteria rather than download thousands of product identifiers.
+
+The backend resolves the matching products and processes them in batches.
+
+### 7.1 Processing Strategy
+
+Bulk operations will initially be implemented synchronously.
+
+Products will be processed in batches to limit memory consumption and avoid unnecessarily large persistence contexts.
+
+The implementation must ensure that modifying an attribute used by the selection filters does not cause products to be skipped or processed multiple times.
+
+Bulk operations must respect the same business rules as individual updates, including:
+
+- Attribute applicability.
+- Attribute type validation.
+- Single-valued and multi-valued constraints.
+- Dictionary membership.
+- Active product completeness.
+- Optimistic locking.
+- Last modification timestamp updates.
+
+### 7.2 Partial Success
+
+A bulk operation may partially succeed.
+
+Products that cannot be updated because of validation errors, attribute incompatibility, or concurrency conflicts should not prevent unrelated valid products from being updated.
+
+Transaction boundaries must support this behavior without compromising data integrity.
+
+### 7.3 Operation Results
+
+After the operation finishes, the user receives a summary containing:
+
+- Total number of targeted products.
+- Number of successfully updated products.
+- Number of skipped products.
+- Number of failed updates.
+- Reasons for skipped or failed updates.
+
+### 7.4 Synchronous vs. Asynchronous Processing
+
+Asynchronous processing with persistent job tracking was considered.
+
+Such an approach could provide progress reporting, retries, and better resilience for long-running operations.
+
+However, synchronous batch processing was selected as the initial implementation to reduce infrastructure and implementation complexity within the recruitment task's time constraints.
+
+Its suitability for large selections must be verified through performance testing.
+
+If request execution time becomes unacceptable, asynchronous job processing would be a natural next step.
+
+## 8. Product List and Filtering
+
+The product list supports server-side:
+
+- Pagination.
+- Search by product name or EAN.
+- Category filtering, including descendant categories.
+- Status filtering.
+- Dictionary attribute filtering.
+- Sorting by product name.
+- Sorting by last modification date.
+
+Each row displays:
+
+- Product name.
+- EAN.
+- Full category path.
+- Status.
+- Completeness.
+- Last modification date.
+
+Category paths are calculated from the category hierarchy rather than stored separately.
+
+Filtering, sorting, and pagination are represented in URL query parameters.
+
+A deterministic secondary sort should be used to ensure stable pagination when multiple products have identical names or modification timestamps.
+
+The frontend should never retrieve the entire product catalog to perform local filtering or sorting.
+
+## 9. Performance Considerations
+
+The application is designed for the following expected data volume:
+
+| Entity | Expected volume |
+|---|---:|
+| Products | 200,000 |
+| Categories | 500 |
+| Category nesting depth | Up to 6 levels in generated data |
+| Attribute definitions | 300 |
+| Large dictionary | 50,000 values |
+| Average attribute values per product | 20 |
+| Total product attribute values | Approximately 4,000,000 |
+
+### 9.1 Database Indexing
+
+The initial indexing strategy includes indexes supporting:
+
+- Category hierarchy traversal.
+- Product category filtering.
+- Product status filtering.
+- Product sorting.
+- Product attribute retrieval.
+- Dictionary-based product filtering.
+- Dictionary value lookup and uniqueness.
+
+Candidate indexes:
+
+| Table | Indexed columns |
+|---|---|
+| CATEGORY | `parent_id` |
+| PRODUCT | `category_id` |
+| PRODUCT | `status` |
+| PRODUCT | `name` |
+| PRODUCT | `updated_at` |
+| PRODUCT_ATTRIBUTE | `product_ean, attribute_code` |
+| PRODUCT_ATTRIBUTE | `attribute_code, dictionary_value_id, product_ean` |
+| DICTIONARY_VALUE | `dictionary_id, normalized value` (unique) |
+
+PostgreSQL trigram indexes may be used for efficient substring searches on product names and dictionary values.
+
+The final indexing strategy should be verified against actual query execution plans using `EXPLAIN ANALYZE`.
+
+Unnecessary or redundant indexes should be avoided because they increase storage requirements and write costs.
+
+### 9.2 Data Access
+
+The following practices are intended to prevent common performance problems:
+
+- Server-side pagination.
+- DTO projections for product list responses.
+- Avoiding N+1 queries.
+- Avoiding unnecessary eager loading.
+- Batch processing for bulk updates and data generation.
+- Limited dictionary search results.
+- Efficient aggregation of product completeness.
+- Recursive queries for category hierarchy traversal.
+- Set-based database operations where appropriate.
+
+Performance optimizations will be based on measured behavior rather than assumptions alone.
+
+### 9.3 Data Generation
+
+A data generator will be provided to populate the database with a production-like dataset.
+
+Generated data should include:
+
+- Categories with different nesting depths.
+- Reusable attribute definitions.
+- Required and optional attributes.
+- Single-valued and multi-valued attributes.
+- Large dictionaries.
+- Products with varying completeness.
+- Both draft and active products.
+- Uneven category and dictionary value distributions.
+
+Generated active products must satisfy the same completeness requirements as manually created products.
+
+Data generation should use batch inserts or another efficient database population mechanism rather than performing individual transactions for millions of records.
+
+A reproducible random seed should be considered to make testing and performance comparisons consistent.
+
+## 10. Testing Strategy
+
+Testing will focus primarily on business-critical behavior and data integrity.
+
+### Unit Tests
+
+Planned unit test scenarios include:
+
+- Effective attribute inheritance.
+- Required attribute resolution.
+- Product completeness calculation.
+- Attribute type validation.
+- Multi-valued attribute validation.
+- Category change behavior.
+- Product status validation.
+
+### Integration Tests
+
+PostgreSQL integration tests will use Testcontainers to verify database-specific behavior.
+
+Planned integration test scenarios include:
+
+- EAN uniqueness.
+- Case-insensitive dictionary value uniqueness.
+- Concurrent dictionary value creation.
+- Recursive category queries.
+- Dictionary-based product filtering.
+- Optimistic locking conflicts.
+- Product version updates after attribute modifications.
+- Rejection of incomplete active products.
+- Transaction rollback after invalid updates.
+- Bulk operation partial success.
+- Bulk updates preserving product completeness.
+- Bulk selection based on filters that are affected by the update itself.
+
+### Frontend Tests
+
+If time permits, frontend testing should focus on critical user interactions:
+
+- Dynamic product form rendering.
+- Category change confirmation.
+- Required field validation.
+- URL-based filter persistence.
+- Optimistic locking conflict handling.
+- Bulk selection and result presentation.
+
+Business-critical backend tests take priority over broad UI test coverage.
+
+## 11. Project Structure
+
+The application will use a single Git repository containing separate backend and frontend modules.
+
+Planned directory structure:
+
+- `backend/` — Spring Boot application.
+- `frontend/` — React application.
+- `docker-compose.yml` — Local infrastructure and application orchestration.
+- `README.md` — Documentation and architectural decisions.
+
+This structure keeps both application layers independently maintainable while simplifying repository management and local development.
+
+## 12. Running the Application
+
+The intended startup command is:
+
+`docker compose up --build`
+
+Docker Compose will be responsible for starting the required application services and PostgreSQL database.
+
+Database migrations will be managed by Flyway.
+
+Detailed instructions, environment configuration, application URLs, test commands, and data generation commands will be added once the implementation is available.
+
+## 13. Scope and Trade-offs
+
+The following functionality is intentionally excluded from the initial scope:
+
+- Authentication and authorization, as specified by the task.
+- Product modification history and audit logs.
+- Persistent bulk operation history.
+- Asynchronous job infrastructure.
+- External search engines.
+- Distributed caching infrastructure.
+- Full category and attribute administration interfaces.
+
+The initial architecture favors a modular monolithic application over microservices.
+
+A single backend application and relational database provide sufficient flexibility for the expected domain while simplifying development, deployment, transactions, and testing.
+
+The application also avoids storing derived data, such as product completeness and category paths, until there is evidence that calculating them dynamically causes performance problems.
+
+Potential future improvements include:
+
+- Asynchronous bulk operations with progress tracking.
+- Persistent bulk operation results and retry mechanisms.
+- Optimized category hierarchy representations.
+- Precomputed completeness metrics if justified by profiling.
+- Product change history.
+- More extensive frontend and end-to-end testing.
+- Additional database performance optimizations.
+
+Any functionality that remains unimplemented due to time constraints will be documented here before final submission.
+
+## 14. Use of AI Assistance
+
+AI assistance is used as a collaborative development and learning tool.
+
+During the initial design phase, AI was used to:
+
+- Review the requirements.
+- Review and refine the initial relational data model.
+- Identify missing constraints and concurrency requirements.
+- Discuss alternative architectural approaches.
+- Evaluate technology choices.
+- Identify potential business rule violations and edge cases.
+- Prepare the initial project documentation.
+
+Architectural decisions are reviewed and discussed rather than accepted automatically.
+
+The initial data model was designed by the developer and subsequently refined through discussion with an AI assistant.
+
+Examples of decisions made during this collaboration include dictionary normalization, attribute inheritance, category change behavior, optimistic locking, synchronous bulk processing, and frontend state management.
+
+All generated code and technical recommendations are expected to be reviewed, understood, tested, and adjusted when necessary.
+
+This section will be updated throughout implementation to describe where AI assistance proved useful, where its suggestions required corrections, and how the generated solutions were verified.
+
+## 15. Project Status
+
+The project is currently in the initial design phase.
+
+The technology stack, preliminary data model, and core architectural decisions have been established.
+
+Implementation, automated testing, and performance verification are pending.
