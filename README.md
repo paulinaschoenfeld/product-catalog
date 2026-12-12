@@ -22,14 +22,16 @@ The application is designed with maintainability, data consistency, usability, a
 
 | Technology | Purpose |
 |---|---|
-| Java 21 | Backend programming language |
-| Spring Boot | Application framework |
+| Java 21 (Eclipse Temurin)| Backend programming language and JDK |
+| Spring Boot 4.2.0 | Application framework |
 | Spring Data JPA | Data persistence |
+| Maven / Maven Wrapper | Build and dependency management |
 | Hibernate | ORM and optimistic locking |
-| PostgreSQL | Relational database |
+| PostgreSQL 17| Relational database |
 | Flyway | Database schema migrations |
 | JUnit | Automated testing |
 | Testcontainers | Database integration testing |
+| YAML | Application configuration |
 
 ### Frontend
 
@@ -93,6 +95,18 @@ Database schema changes will be managed through versioned Flyway migrations.
 This ensures that database structures, constraints, and indexes are reproducible across environments.
 
 Automatic Hibernate schema generation is not intended to be the primary schema management mechanism.
+
+Hibernate is configured with `ddl-auto: validate`.
+Flyway is the single source of truth for database
+schema management.
+
+Applied migrations must not be modified. All subsequent
+schema changes are introduced through new versioned
+migration files.
+
+The initial migration, `V1__create_initial_schema.sql`,
+defines all seven domain tables, primary keys, foreign
+keys, check constraints, and initial indexes.
 
 ### 3.5 React, TypeScript, and Vite
 
@@ -329,6 +343,33 @@ Uniqueness is case-insensitive and ignores leading and trailing whitespace.
 For example, `Znak`, `ZNAK`, and ` Znak ` are considered duplicates.
 
 This rule will be enforced at the database level using a unique index on the dictionary identifier and normalized value, preventing duplicates even when multiple users attempt to create the same value concurrently.
+
+### 4.8 Database Naming Conventions
+
+Database objects use English names and snake_case.
+
+- Tables use singular nouns.
+- Columns use snake_case.
+- Primary keys use the `pk_` prefix.
+- Foreign keys use the `fk_` prefix.
+- Check constraints use the `chk_` prefix.
+- Unique constraints and indexes use the `uq_` prefix.
+- Non-unique indexes use the `idx_` prefix.
+
+All primary keys, foreign keys, and check constraints
+are explicitly named to improve schema readability,
+database maintenance, and error diagnostics.
+
+Table definitions follow a consistent structure:
+
+1. Column definitions.
+2. Primary key constraints.
+3. Foreign key constraints.
+4. Check constraints.
+
+Indexes are defined separately at the end of the migration
+and grouped by their purpose: uniqueness enforcement
+and query performance.
 
 ## 5. Business Rules
 
@@ -762,8 +803,38 @@ This section will be updated throughout implementation to describe where AI assi
 
 ## 15. Project Status
 
-The project is currently in the initial design phase.
+### Completed
 
-The technology stack, preliminary data model, and core architectural decisions have been established.
+- [x] Requirements analysis.
+- [x] Technology stack selection.
+- [x] Relational data model design.
+- [x] Initial architecture documentation.
+- [x] Git monorepo initialization.
+- [x] Spring Boot backend initialization.
+- [x] Java 21 and Maven Wrapper configuration.
+- [x] PostgreSQL 17 setup using Docker Compose.
+- [x] Spring Boot database connection configuration.
+- [x] Testcontainers configuration using PostgreSQL 17.
+- [x] Initial application context test.
+- [x] Initial Flyway database schema migration.
 
-Implementation, automated testing, and performance verification are pending.
+### Pending
+
+- [ ] Verify database migration in Testcontainers.
+- [ ] JPA entity mappings.
+- [ ] Repository implementation.
+- [ ] Business logic and validation.
+- [ ] REST API implementation.
+- [ ] Optimistic locking implementation.
+- [ ] Bulk operations.
+- [ ] Production-like data generator.
+- [ ] React frontend initialization.
+- [ ] Product list, filtering, and pagination.
+- [ ] Dynamic product form.
+- [ ] Dictionary management.
+- [ ] Category change data loss warning.
+- [ ] Frontend bulk operations.
+- [ ] Business logic integration tests.
+- [ ] Performance verification.
+- [ ] Full application Docker Compose setup.
+- [ ] Final documentation review.
