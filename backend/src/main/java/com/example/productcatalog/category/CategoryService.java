@@ -42,6 +42,17 @@ public class CategoryService {
                 .map(r -> new CategoryPathElement(r.id(), r.name())).toList();
     }
 
+    /** Resolves a page's distinct categories from one hierarchy query. */
+    public Map<Long, List<CategoryPathElement>> getPaths(Set<Long> ids) {
+        Map<Long, CategoryReadRepository.Row> rows = index(repository.hierarchy());
+        Map<Long, List<CategoryPathElement>> result = new HashMap<>();
+        for (Long id : ids) {
+            result.put(id, ancestors(id, rows).reversed().stream()
+                    .map(row -> new CategoryPathElement(row.id(), row.name())).toList());
+        }
+        return Map.copyOf(result);
+    }
+
     /** Returns descendants only; the selected category itself is excluded. */
     public List<Long> getDescendantIds(Long id) {
         List<CategoryReadRepository.Row> rows = repository.hierarchy();

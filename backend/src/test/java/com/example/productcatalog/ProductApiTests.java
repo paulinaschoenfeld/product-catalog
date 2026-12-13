@@ -106,14 +106,48 @@ class ProductApiTests {
 
     @Test
     void acceptsFalseZeroAndMultipleValuesAndReturnsDictionaryLabel() {
+        jdbc.update("update category_attribute set required=true where category_id=? and attribute_code in ('flag','amount','authors')", category);
         var product = create(ProductStatus.ACTIVE, text("title", "Title"), text("authors", "One"), text("authors", "Two"),
                 new ProductValueInput("flag", null, null, false, null),
                 new ProductValueInput("amount", null, BigDecimal.ZERO, null, null), brand(dictionaryValue));
-        assertThat(product.populatedRequiredAttributes()).isEqualTo(1);
+        assertThat(product.requiredAttributes()).isEqualTo(4);
+        assertThat(product.populatedRequiredAttributes()).isEqualTo(4);
         assertThat(product.attributes()).hasSize(6);
         assertThat(product.attributes()).anyMatch(v -> Boolean.FALSE.equals(v.booleanValue()));
         assertThat(product.attributes()).anyMatch(v -> BigDecimal.ZERO.equals(v.numberValue()));
         assertThat(product.attributes()).anyMatch(v -> "Brand".equals(v.dictionaryValueLabel()));
+    }
+
+    @Test
+    void persistenceFailureAfterParentFlushRestoresEntireAggregate() {
+        var original = create(ProductStatus.DRAFT, text("title", "Original"));
+        // Installed only in the disposable Testcontainers database, and always removed.
+        // The trigger proves the parent write and child deletion have already happened.
+        jdbc.execute("""
+                create function test_product_write_failure() returns trigger language plpgsql as $$
+                begin
+                    if new.text_value = 'trigger-failure' then
+                        if not exists (select 1 from product where ean=new.product_ean
+                                       and name='Changed' and version=1)
+                           or exists (select 1 from product_attribute where product_ean=new.product_ean) then
+                            raise exception 'Test did not reach expected parent-flush boundary';
+                        end if;
+                        raise exception 'Injected failure after parent flush and child deletion' using errcode='23514';
+                    end if;
+                    return new;
+                end $$
+                """);
+        try {
+            jdbc.execute("create trigger test_product_write_failure before insert on product_attribute for each row execute function test_product_write_failure()");
+            var request = new UpdateProductRequest(original.version(), "Changed", category, ProductStatus.DRAFT,
+                    List.of(text("title", "trigger-failure")));
+            assertThatThrownBy(() -> service.update(original.ean(), request))
+                    .hasStackTraceContaining("Injected failure after parent flush and child deletion");
+            assertThat(service.get(original.ean())).isEqualTo(original);
+        } finally {
+            jdbc.execute("drop trigger if exists test_product_write_failure on product_attribute");
+            jdbc.execute("drop function test_product_write_failure()");
+        }
     }
 
     @Test

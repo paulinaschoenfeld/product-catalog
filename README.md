@@ -828,6 +828,9 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Reusable product validation and dynamic completeness.
 - [x] Individual product optimistic locking, including attribute-only changes.
 - [x] Product validation, rollback and concurrent update/create integration tests.
+- [x] Server-side product listing, filtering, sorting and pagination.
+- [x] Page-only completeness aggregation and batched category paths.
+- [x] Listing integration tests and post-parent-flush rollback verification.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -843,9 +846,9 @@ ProductService compares the client version, validates the aggregate and
 coordinates attribute changes with the parent in one transaction.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The complete backend suite passed: 25 tests, zero failures,
-errors or skipped tests (11 product API/service tests, 9 category/dictionary
-tests, 4 mapping tests and the application context test).
+Desktop running. The complete backend suite passed: 34 tests, zero failures,
+errors or skipped tests (12 product API/service tests, 8 listing tests,
+9 category/dictionary tests, 4 mapping tests and the application context test).
 
 ### Category and dictionary API
 
@@ -1007,20 +1010,115 @@ or identical-state PUTs. A successful response contains the flushed version.
 Reads use a repeatable-read transaction and a fetch query for attribute definitions
 and selected dictionary labels, avoiding per-value queries.
 
-Limitations: no product list, deletion, bulk update or frontend yet; no performance
+Limitations: no product deletion, bulk update or frontend yet; no performance
 claim for large datasets. Full-state PUT replaces child rows rather than diffing
 them. Direct SQL and future definition administration must preserve the same
 business invariants. No migration or dependency changes were needed.
 
+### Product listing API
+
+`GET /api/products` returns a page without dynamic attribute values:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `search` | absent | Case-insensitive literal substring of name OR EAN. |
+| `categoryId` | absent | Selected category and all descendants. |
+| `status` | absent | `DRAFT` or `ACTIVE`. |
+| `attributeCode`, `dictionaryValueId` | absent | Both required together; value must belong to the dictionary attribute's dictionary. |
+| `sort` | `name` | `name` or `updatedAt`. |
+| `direction` | `asc` | `asc` or `desc`. |
+| `page` | `0` | Zero-based nonnegative integer. |
+| `size` | `20` | 1–100. |
+
+All filters are combined with AND; name/EAN search is grouped with OR.
+LIKE metacharacters (`%`, `_` and the escape character `!`) are searched
+literally. Backslash is also literal. Sort names and directions are whitelisted;
+EAN ascending is always the secondary key, including descending primary sorts.
+Name sorting uses the database's normal case-sensitive collation.
+Invalid filter combinations, unknown attributes/values, dictionary mismatch,
+sort fields/directions and pagination return 400 ProblemDetail. A nonexistent
+category returns 404, consistent with the category API. Invalid cyclic category
+paths return 409. An empty page retains the filtered total, including when its
+index is beyond the last page. Zero results have totalPages=0.
+
+Example request (IDs and data are illustrative):
+
+```http
+GET /api/products?search=book&categoryId=1&status=ACTIVE&attributeCode=brand&dictionaryValueId=9&sort=updatedAt&direction=desc&page=0&size=20
+```
+
+Example 200 response:
+
+```json
+{
+  "content": [{
+    "ean": "0001234567890",
+    "name": "Example book",
+    "categoryId": 7,
+    "categoryPath": [{"id": 1, "name": "Books"}, {"id": 7, "name": "Fiction"}],
+    "status": "ACTIVE",
+    "updatedAt": "2026-12-13T12:01:00Z",
+    "requiredAttributes": 1,
+    "populatedRequiredAttributes": 1
+  }],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+ProductListRepository uses parameterized SQL for filtered count and page queries.
+ProductFilter and ProductPredicate separate selection from pagination/sorting.
+ProductListService.prepareFilter validates references and resolves descendant
+IDs, producing a reusable predicate for future server-side bulk target capture;
+no bulk operation or full-ID download is implemented.
+Dictionary filtering uses EXISTS against the existing
+`(attribute_code, dictionary_value_id, product_ean)` partial index, avoiding
+duplicate product rows even when multiple values match.
+
+For a nonempty page, one additional query loads the category hierarchy for all
+page paths, and one recursive SQL query aggregates completeness for just the page
+EANs. The category query is shared rather than repeated per product. Completeness
+walks ancestors of the page's categories, deduplicates required codes, and counts
+each code once using EXISTS. Required assignments override optional ones because
+all inherited required assignments enter the distinct set. False and zero are
+populated values; no required attributes means 0/0. Persisted values are assumed
+to satisfy the product service's validation and schema constraints.
+The ancestor CTE uses UNION to terminate even with corrupt cycles; shared path
+resolution detects and rejects a cyclic path.
+
+All queries execute in a read-only repeatable-read transaction for a consistent
+count/page/hierarchy/completeness snapshot. A normal unfiltered nonempty page
+uses four read queries, independent of the number of products on the page;
+category/dictionary filter validation adds bounded queries. Empty pages skip
+path and completeness queries. Only page projections and the small category
+hierarchy enter application memory, not catalog-wide attribute collections.
+
+No index migration was added: the existing retrieval and dictionary indexes
+support these access patterns, but their performance at 200,000 products and
+4 million values has not been measured. Integration tests use small fixtures;
+they verify correctness, not scalability. Accurate counts, substring search and
+deep OFFSET pagination can be costly. Trigram indexes or alternative pagination
+should follow representative EXPLAIN ANALYZE measurements rather than assumptions.
+Separate HTTP requests do not share a snapshot, so concurrent edits can change
+later pages despite deterministic sorting.
+
+Product tests now make boolean, numeric and multi-valued definitions required,
+verify false/zero and distinct completeness counting, and inject a persistence
+failure after the parent's versioned flush and child deletion. The injection
+uses a trigger/function installed only in the disposable Testcontainers database
+and removed in a finally block; production code and V1 are unchanged.
+
 ### Pending
 
 - [ ] Remaining business logic and validation for bulk operations.
-- [ ] Product list and bulk REST API implementation.
+- [ ] Bulk REST API implementation.
 - [ ] Optimistic locking for bulk operations.
 - [ ] Bulk operations.
 - [ ] Production-like data generator.
 - [ ] React frontend initialization.
-- [ ] Product list, filtering, and pagination.
+- [ ] Frontend product list, filtering, and pagination.
 - [ ] Dynamic product form.
 - [ ] Dictionary management.
 - [ ] Category change data loss warning.
