@@ -73,8 +73,31 @@ public class CategoryService {
     }
 
     public List<EffectiveAttribute> getEffectiveAttributes(Long id) {
-        List<Long> ids = ancestors(id, index(repository.hierarchy())).stream().map(CategoryReadRepository.Row::id).toList();
-        return repository.effectiveAttributes(ids);
+        return getEffectiveAttributes(Set.of(id)).get(id);
+    }
+
+    /** Shares hierarchy and assignment reads across all categories in a write batch. */
+    public Map<Long, List<EffectiveAttribute>> getEffectiveAttributes(Set<Long> ids) {
+        var rows = index(repository.hierarchy());
+        Map<Long, List<Long>> chains = new HashMap<>();
+        Set<Long> all = new HashSet<>();
+        for (Long id : ids) {
+            var chain = ancestors(id, rows).stream().map(CategoryReadRepository.Row::id).toList();
+            chains.put(id, chain);
+            all.addAll(chain);
+        }
+        Map<Long, List<EffectiveAttribute>> assignments = new HashMap<>();
+        for (var assignment : repository.assignments(all))
+            assignments.computeIfAbsent(assignment.categoryId(), key -> new ArrayList<>()).add(assignment.attribute());
+        Map<Long, List<EffectiveAttribute>> result = new HashMap<>();
+        chains.forEach((id, chain) -> {
+            Map<String, EffectiveAttribute> merged = new TreeMap<>();
+            for (Long ancestor : chain) for (var attribute : assignments.getOrDefault(ancestor, List.of()))
+                merged.merge(attribute.code(), attribute, (a, b) -> new EffectiveAttribute(a.code(), a.name(), a.type(),
+                        a.required() || b.required(), a.multiValued(), a.dictionaryId()));
+            result.put(id, List.copyOf(merged.values()));
+        });
+        return Map.copyOf(result);
     }
 
     private List<CategoryReadRepository.Row> ancestors(Long id, Map<Long, CategoryReadRepository.Row> rows) {

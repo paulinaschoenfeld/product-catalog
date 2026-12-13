@@ -2,7 +2,6 @@ package com.example.productcatalog.product;
 
 import com.example.productcatalog.category.CategoryService;
 import com.example.productcatalog.category.EffectiveAttribute;
-import com.example.productcatalog.dictionary.DictionaryValue;
 import com.example.productcatalog.dictionary.DictionaryValueRepository;
 import com.example.productcatalog.shared.ProductValidationException;
 import org.springframework.stereotype.Component;
@@ -27,11 +26,26 @@ public class ProductValidator {
         if (values == null) errors.put("attributes", "Full target attribute list is required");
         if (!errors.isEmpty()) throw new ProductValidationException(errors);
         List<EffectiveAttribute> definitions = categories.getEffectiveAttributes(categoryId);
-        Map<String, EffectiveAttribute> byCode = definitions.stream().collect(Collectors.toMap(EffectiveAttribute::code, a -> a));
+        validatePrepared(name, status, definitions, values, dictionaryMembership(values));
+        return definitions;
+    }
+
+    public Map<Long, Long> dictionaryMembership(List<ProductValueInput> values) {
         Set<Long> dictionaryIds = values.stream().filter(Objects::nonNull).map(ProductValueInput::dictionaryValueId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, DictionaryValue> selected = new HashMap<>();
-        dictionaryValues.findAllById(dictionaryIds).forEach(v -> selected.put(v.getId(), v));
+        Map<Long, Long> selected = new HashMap<>();
+        dictionaryValues.findAllById(dictionaryIds).forEach(v -> selected.put(v.getId(), v.getDictionary().getId()));
+        return Map.copyOf(selected);
+    }
+
+    /** Pure validation over bounded, preloaded data; shared by individual and bulk writes. */
+    public void validatePrepared(String name, ProductStatus status, List<EffectiveAttribute> definitions,
+                                 List<ProductValueInput> values, Map<Long, Long> selected) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        if (blank(name) || name.length() > 255) errors.put("name", "Name must be nonblank and at most 255 characters");
+        if (status == null) errors.put("status", "Status is required");
+        if (values == null) throw new ProductValidationException(Map.of("attributes", "Full target attribute list is required"));
+        Map<String, EffectiveAttribute> byCode = definitions.stream().collect(Collectors.toMap(EffectiveAttribute::code, a -> a));
         Map<String, Integer> counts = new HashMap<>();
         Set<String> populated = new HashSet<>();
         for (int i = 0; i < values.size(); i++) {
@@ -49,7 +63,7 @@ public class ProductValidator {
                 case NUMBER -> value.numberValue() != null;
                 case BOOLEAN -> value.booleanValue() != null;
                 case DICTIONARY -> value.dictionaryValueId() != null && selected.containsKey(value.dictionaryValueId())
-                        && selected.get(value.dictionaryValueId()).getDictionary().getId().equals(definition.dictionaryId());
+                        && selected.get(value.dictionaryValueId()).equals(definition.dictionaryId());
             };
             if (!valid) errors.put(field, "Exactly one nonblank value of the declared type and allowed dictionary is required");
             else populated.add(value.attributeCode());
@@ -59,7 +73,6 @@ public class ProductValidator {
                     .forEach(a -> errors.put("attributes." + a.code(), "Required attribute is missing"));
         }
         if (!errors.isEmpty()) throw new ProductValidationException(errors);
-        return definitions;
     }
 
     private boolean blank(String value) {

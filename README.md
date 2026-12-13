@@ -831,6 +831,9 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Server-side product listing, filtering, sorting and pagination.
 - [x] Page-only completeness aggregation and batched category paths.
 - [x] Listing integration tests and post-parent-flush rollback verification.
+- [x] Synchronous explicit/filtered bulk attribute replacement with partial success.
+- [x] Version-checked JDBC batches, failure isolation and bounded bulk summaries.
+- [x] Bulk validation, filter-affecting updates, concurrency and rollback integration tests.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -846,8 +849,8 @@ ProductService compares the client version, validates the aggregate and
 coordinates attribute changes with the parent in one transaction.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The complete backend suite passed: 34 tests, zero failures,
-errors or skipped tests (12 product API/service tests, 8 listing tests,
+Desktop running. The complete backend suite passed: 45 tests, zero failures,
+errors or skipped tests (11 bulk tests, 12 product API/service tests, 8 listing tests,
 9 category/dictionary tests, 4 mapping tests and the application context test).
 
 ### Category and dictionary API
@@ -874,13 +877,14 @@ Category reads load a flat hierarchy once per service operation. Iterative
 traversal builds the tree, ancestor path, and descendants without per-node
 queries. `CategoryService.getPath` returns root-to-category ID/name elements;
 `getDescendantIds` excludes the category itself and returns deterministic
-breadth-first order. Effective attributes use the ancestor IDs and SQL
-`bool_or(required)`, returning each definition once. Multi-query reads use
+breadth-first order. Effective attributes share hierarchy and assignment reads
+across category sets and combine required assignments with logical OR, returning
+each definition once. Multi-query reads use
 repeatable-read transactions; no category snapshot is cached.
 
 Missing resources return 404, invalid input 400, and duplicate values or invalid
 cyclic category data 409, using ProblemDetail responses. Category/attribute
-administration, bulk operations, and frontend remain pending.
+administration and frontend remain pending.
 Read services do not impose a hierarchy depth limit; deeply nested JSON responses
 remain subject to the HTTP serializer's nesting limits. Large-data substring
 search performance has not yet been measured.
@@ -1010,7 +1014,7 @@ or identical-state PUTs. A successful response contains the flushed version.
 Reads use a repeatable-read transaction and a fetch query for attribute definitions
 and selected dictionary labels, avoiding per-value queries.
 
-Limitations: no product deletion, bulk update or frontend yet; no performance
+Limitations: no product deletion or frontend yet; no performance
 claim for large datasets. Full-state PUT replaces child rows rather than diffing
 them. Direct SQL and future definition administration must preserve the same
 business invariants. No migration or dependency changes were needed.
@@ -1070,9 +1074,9 @@ Example 200 response:
 
 ProductListRepository uses parameterized SQL for filtered count and page queries.
 ProductFilter and ProductPredicate separate selection from pagination/sorting.
-ProductListService.prepareFilter validates references and resolves descendant
-IDs, producing a reusable predicate for future server-side bulk target capture;
-no bulk operation or full-ID download is implemented.
+ProductFilterResolver validates references and resolves descendant IDs for both
+listing and server-side bulk target capture; the browser never downloads the
+target catalog's IDs.
 Dictionary filtering uses EXISTS against the existing
 `(attribute_code, dictionary_value_id, product_ean)` partial index, avoiding
 duplicate product rows even when multiple values match.
@@ -1110,12 +1114,154 @@ failure after the parent's versioned flush and child deletion. The injection
 uses a trigger/function installed only in the disposable Testcontainers database
 and removed in a finally block; production code and V1 are unchanged.
 
+### Bulk attribute update API
+
+`POST /api/products/bulk-update` synchronously replaces one attribute's values.
+The selection mode must be explicit:
+
+- `EXPLICIT`: a nonempty `eans` list, with no `filter`. EANs are validated,
+  deduplicated and sorted. Nonexistent EANs still count toward total.
+- `FILTERED`: no `eans` field; an optional `filter` uses exactly ProductFilter
+  from listing (search, categoryId, status, attributeCode, dictionaryValueId).
+  Pagination and sorting do not participate in selection. An omitted/null filter
+  or an empty filter object explicitly selects the entire catalog in this mode.
+
+The top-level attributeCode identifies the changed attribute. The values list
+contains 1–1000 ProductValueInput records, each with the same attributeCode and
+exactly one typed value. Reusing the individual product value contract avoids
+separate type representations. Multi-valued attributes replace their entire
+value set; single-valued attributes require exactly one entry. Empty-list
+clearing and append semantics are not supported. Other attribute rows, name,
+category and status are not modified. Successful replacements advance version
+and timestamp even if the replacement equals the existing value.
+
+Example explicit request:
+
+```json
+{
+  "mode": "EXPLICIT",
+  "eans": ["0001234567890", "0001234567891", "999"],
+  "attributeCode": "authors",
+  "values": [
+    {"attributeCode": "authors", "textValue": "First author"},
+    {"attributeCode": "authors", "textValue": "Second author"}
+  ]
+}
+```
+
+Example filtered request, replacing the same dictionary attribute used by the
+selection filter (IDs are illustrative):
+
+```json
+{
+  "mode": "FILTERED",
+  "filter": {"categoryId": 7, "status": "ACTIVE", "attributeCode": "brand", "dictionaryValueId": 9},
+  "attributeCode": "brand",
+  "values": [{"attributeCode": "brand", "dictionaryValueId": 10}]
+}
+```
+
+Example conscious whole-catalog selection with boolean false:
+
+```json
+{
+  "mode": "FILTERED",
+  "attributeCode": "available",
+  "values": [{"attributeCode": "available", "booleanValue": false}]
+}
+```
+
+Example 200 response with partial success:
+
+```json
+{
+  "total": 3,
+  "updated": 1,
+  "skipped": 1,
+  "failed": 1,
+  "problems": [
+    {"reason": "NOT_FOUND", "count": 1, "examples": ["999"]},
+    {"reason": "VERSION_CONFLICT", "count": 1, "examples": ["0001234567891"]}
+  ]
+}
+```
+
+The invariant is total = updated + skipped + failed. Skipped means a missing
+product (NOT_FOUND) or an attribute inapplicable to its category (NOT_APPLICABLE).
+Failed means aggregate validation rejected it (VALIDATION), its selected version
+is stale (VERSION_CONFLICT), or an isolated persistence attempt failed
+(WRITE_ERROR). A valid identical replacement still counts as updated.
+Problems are grouped into these five reasons, with at most five example EANs
+per reason, so response size does not grow with the number of failed products.
+Partial success is HTTP 200. Malformed contracts and globally invalid replacement
+values return 400 ProblemDetail before any writes; filter reference errors retain
+the listing conventions (including 404 for a missing category).
+
+Selection and validation:
+
+- One read-only repeatable-read transaction validates the request, attribute,
+  cardinality and dictionary membership, then captures all target EAN/version
+  projections. Explicit lookup is chunked at 1000 IDs. Filtered lookup uses the
+  same ProductFilterResolver and ProductPredicate as listing.
+- No writes begin until the complete target set is captured. New matching
+  products are excluded; products leaving the filter remain targets, but a
+  concurrent version change causes a conflict. An EAN missing at explicit
+  selection remains skipped even if it is subsequently created.
+- ProductValidator.validatePrepared is the common pure validation engine for
+  individual and bulk edits. It uses preloaded effective definitions and a
+  dictionary-value-to-dictionary map. CategoryService resolves definition sets
+  for all batch categories from one hierarchy query and one assignment query,
+  preserving inheritance, distinct codes and required-OR semantics.
+- Each batch reads at most 100 product aggregates through one JDBC projection
+  query. Metadata and existing values share that statement's snapshot. Only the
+  selected attribute is replaced in the in-memory target state; every final
+  value and ACTIVE completeness is validated before its parent write.
+
+Transactions and concurrency:
+
+- There is no operation-wide write transaction or per-product ProductService
+  call. TransactionTemplate explicitly starts a new read-committed transaction
+  for each batch, avoiding transactional self-invocation and shared JPA contexts.
+- A set-based UPDATE joins expected EAN/version pairs and returns only successful
+  EANs. It increments version and sets updated_at to the greater of the database
+  clock and the previous timestamp plus one microsecond. PostgreSQL rechecks the
+  version predicate after waiting for a competing row lock.
+- Only returned products have the chosen attribute deleted and its replacement
+  inserted, in the same transaction. Parent row locks protect this write order.
+  Failed version checks never touch children. Aggregate validation/inapplicability
+  and ordinary conflicts are outcomes, not exceptions rolling back other products.
+- A JDBC failure rolls back the entire attempted batch. Only after rollback, the
+  coordinator recursively splits it into smaller fresh transactions, down to an
+  isolated product if needed. Successful branches commit independently. Response
+  counters are updated only after TransactionTemplate returns from commit; a
+  rolled-back attempt contributes no successes. Previously committed batches
+  remain committed.
+
+Performance and limitations:
+
+The operation retains lightweight target projections proportional to selection
+size, plus aggregates for one 100-product batch; it never loads all selected
+entities or all their attribute values. A normal batch uses three shared reads
+(product/value projection, hierarchy, assignments), one set-based parent UPDATE,
+one selected-attribute DELETE and prepared JDBC inserts in chunks of at most
+500 rows. Insert work still scales with replacement rows. Preflight/filter
+validation adds bounded reads; failure splitting adds retries and repeated reads.
+The 1000-value request limit bounds multi-value expansion within a batch.
+
+Tests verified selection and filter-affecting replacement over 205 products
+(three batches), real concurrency with individual editing, future timestamps,
+bounded summaries and injected child-write rollback/failure isolation. These are
+correctness fixtures, not a throughput benchmark. Tens-of-thousands selections,
+request timeouts, lock contention and realistic four-million-row workloads
+remain unmeasured. No new index, table, dependency or migration was needed.
+Category/attribute definitions have no mutation API and are assumed stable during
+the operation; direct SQL must preserve the application's invariants.
+The operation is synchronous with no persistent job/results history. A lost
+request/connection can leave earlier batches committed; replaying the request
+takes a new selection snapshot and may increment versions again.
+
 ### Pending
 
-- [ ] Remaining business logic and validation for bulk operations.
-- [ ] Bulk REST API implementation.
-- [ ] Optimistic locking for bulk operations.
-- [ ] Bulk operations.
 - [ ] Production-like data generator.
 - [ ] React frontend initialization.
 - [ ] Frontend product list, filtering, and pagination.
@@ -1123,7 +1269,6 @@ and removed in a finally block; production code and V1 are unchanged.
 - [ ] Dictionary management.
 - [ ] Category change data loss warning.
 - [ ] Frontend bulk operations.
-- [ ] Remaining business logic integration tests for bulk operations.
 - [ ] Performance verification.
 - [ ] Full application Docker Compose setup.
 - [ ] Final documentation review.
