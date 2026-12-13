@@ -1401,20 +1401,17 @@ as part of this feature.
 
 ### Frontend
 
-The `frontend/` application uses strict TypeScript, React 19.3.1, Vite 8.4.2,
-Material UI 9.6.0, MUI X Data Grid Community 9.19.0, TanStack Query 5.108.7
-and React Router 7.18.7. React Hook Form 7.93.0 is installed for the upcoming
-product forms. Versions are pinned in package.json and package-lock.json.
-No paid MUI components or global client state store are used.
+The frontend uses strict TypeScript, React 19.3.1, Vite 8.4.2, Material UI 9.6.0,
+MUI X Data Grid Community 9.19.0, TanStack Query 5.108.7 and React Router 7.18.7.
+React Hook Form 7.93.0 is installed for future forms. Versions are pinned in
+package.json and package-lock.json. No paid components or global client store
+are used. Node.js 24.22.1 and npm 11.19.1 were used for verification.
 
-Development was verified with Node.js 24.22.1 and npm 11.19.1. Use Node 24 LTS
-(the package requires Node >=24). On Windows, npm.cmd avoids PowerShell script
-execution policy issues without changing machine policy.
-
-Start the backend on port 8080 against the database you want to inspect:
+Start the current backend against the existing small database, without generating
+or resetting data:
 
 ```powershell
-# From backend/, optionally set DB_URL to an existing populated database first
+# From backend/
 $env:DB_URL = 'jdbc:postgresql://localhost:5432/product_catalog_small'
 .\mvnw.cmd spring-boot:run
 ```
@@ -1427,72 +1424,133 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173/products`. Vite forwards relative `/api` calls to
-`http://localhost:8080`. Components contain no backend host addresses.
-For a separate smoke-test backend, set `$env:API_PROXY_TARGET='http://localhost:8081'`
-before starting Vite. Production hosting must serve the SPA with an index.html
-fallback for client routes and forward `/api` to the backend. Full application
-Docker orchestration is still pending.
+Open http://localhost:5173/products. Vite forwards relative /api calls to
+localhost:8080. For a separate backend, set
+`$env:API_PROXY_TARGET='http://localhost:8081'` before starting Vite.
+Use npm.cmd on Windows without changing PowerShell execution policy.
+Production hosting needs a client-route index.html fallback and an /api reverse
+proxy. Full application Docker orchestration remains pending.
 
 Structure:
 
-- `src/app/`: theme, providers, layout and routing. Root redirects to /products;
-  unmatched routes display a real not-found page. Future creation/edit routes
-  can be added under the same layout without placeholder actions.
-- `src/api/`: fetch client, ProblemDetail error type and API contract types.
-- `src/features/products/`: list page, filters, typed URL parsing/serialization,
-  routing-state hook and completeness rendering.
-- `src/features/categories/`: tree fetching and iterative path flattening.
-- `src/features/dictionaries/`: definition/value reads and remote autocomplete.
-- `src/shared/`: transient debounced input, debounce hook and retryable errors.
+- `src/app/`: providers, routing, layout and MUI theme. Shared colours/global
+  component styles live in the theme, while local sx handles specific layout.
+  Root redirects to /products. Unmatched routes show a not-found page; future
+  create/edit routes fit under the same layout without placeholder actions.
+- `src/types/`: shared api.ts, product.ts, category.ts,
+  attribute.ts and dictionary.ts.
+- `src/api/`: HTTP client and ProblemDetail handling, importing shared types.
+- `src/features/products/`: ProductListPage coordinates composition and queries;
+  components/ contains ProductFilters, ProductTable, productColumns and
+  Completeness; hooks/ owns URL interactions; utils/ handles URL conversion;
+  types/ holds the internal list-state type.
+- `src/features/categories/`: API communication, local option types and
+  utils/flattenCategories. Tree processing is outside the API module and
+  memoized when used by filters.
+- `src/features/dictionaries/`: API communication and components/ for the
+  controlled, server-searchable value autocomplete.
+- `src/shared/components/`, `src/shared/hooks/`: reusable input/error
+  presentation and debounce logic.
 
-The product grid requests server filtering, sorting and pagination. EAN is the
-row key. Only name and modification date are sortable. Category paths use slash
-separators with full text available on hover, statuses use Chips, and completeness
-shows a fraction and accessible progress bar. Zero required attributes display
-0/0 and 100%. Dates use English formatting and the browser's local time zone.
-Filters stack on narrow screens; the grid scrolls horizontally to retain columns.
+Components, hooks, utilities, API functions and callbacks use const arrow
+functions, including generic functions. Class constructors and methods remain
+methods. ESLint enforces this convention, type-only imports and existing
+TypeScript/React Hooks rules. Domain contracts do not live in components or
+API modules.
 
-All applied filters and pagination/sort settings live in the URL. Invalid numeric,
-enum and sort values are sanitized and replaced with a canonical URL. Changes
-to filters/sort reset page to zero; changing page size also resets page.
-Back/forward navigation and reload restore state. The only local input state is
-transient typing before a 300 ms debounce and the dictionary search text.
-Navigation discards uncommitted text, so a pending debounce cannot restore a
-filter after Clear filters. Clearing filters preserves sorting and page size.
+Formatting follows frontend/.prettierrc.json: four spaces, no tabs, semicolons,
+single JavaScript quotes, double JSX quotes, trailing commas, print width 100,
+parenthesized arrow arguments, LF and one JSX attribute per line. .editorconfig
+matches these settings, and eslint-config-prettier prevents conflicting lint
+rules. .prettierignore excludes dependencies, generated lockfiles, build output,
+coverage and caches. Multiline JSX and logical blank lines are manually reviewed.
 
-An attribute can appear alone in the URL while choosing its value. This is a
-pending UI selection: the backend request includes a dictionary filter only
-after both attributeCode and dictionaryValueId are present. Changing attribute
-clears its previous value. Dictionary attributes are global and remain available
-without selecting a category. Categories use their full paths.
+URL and pagination:
+
+The URL is the source of truth for committed filters and sort/page state.
+Public pages are **one-based**; internal state, Data Grid and REST API remain
+**zero-based**:
+
+| View | Public URL | Grid page | API page |
+|---|---|---:|---:|
+| First | /products?page=1 | 0 | 0 |
+| Second | /products?page=2 | 1 | 1 |
+| Third | /products?page=3 | 2 | 2 |
+
+Missing, zero, negative, fractional or out-of-range public pages normalize to
+the first page. Other malformed numeric/enumerated query parameters are safely
+canonicalized. Public serialization adds one; HTTP query construction is separate
+and sends the unchanged internal index. Filters, actual sorting changes and page
+size changes reset to the first page. Identical sort/page callbacks do nothing.
+Back/Forward and reload reconstruct state without another pagination store.
+
+The pagination defect was reproduced against the real backend: Next emitted
+page 1 and then page 0 while rowCount stayed at 2000. The installed grid's
+setSortModel compares model references. Previously a new sortModel array was
+created on each render, causing an internal sorting event and navigate-to-start
+even without an onSortModelChange callback. The fix memoizes sort/pagination
+models and ignores equivalent callback models. It does not remount the table,
+delay navigation or force an independent page state.
+
+Search and reference filters:
+
+DebouncedSearch stays mounted. Its transient draft is reconciled with committed
+search and a navigation revision; the revision is a prop, never a React key.
+External navigation, other filters and Clear discard uncommitted typing and
+cancel the old 300 ms timer, including Clear when committed search is already
+empty. Own debounce commits preserve the input DOM node and focus. Callback
+identity is stable during unrelated query renders. No manual focus restoration
+is used.
+
+An attribute can appear alone in the URL while choosing a value. Requests send
+a dictionary filter only when both parameters are present. Dictionary attributes
+are global, independent of category selection. Selecting another attribute
+removes its previous value. Category choices show full paths.
+
+Nonexistent reference filters remain visibly selected as Unknown category,
+Unknown attribute or Unknown value, with a specific removal action. They are
+not silently deleted. Loading or transient reference-data errors retain the
+selection and expose Retry. A value absent from the chosen dictionary is handled
+as a missing reference. Dictionary input text follows selected-value navigation;
+pending searches for the previous selection are cancelled. Labels arriving
+asynchronously do not overwrite active typing.
 
 Dictionary autocomplete requests at most 20 matching values from the server,
-with client filtering disabled. It does not download the full dictionary.
-Type a more specific search to find values outside these results. A separately
-bounded selected-value read restores a deep-linked selection even when it is
-outside the first search page.
+without client-side filtering or a full dictionary download. Type more precisely
+to find values outside these matches. A bounded selected-value read restores a
+deep-linked label outside the first search page. Supporting read endpoints remain:
 
-Supporting read endpoints:
+- GET /api/attributes?type=DICTIONARY (omit type for all definitions).
+- GET /api/dictionaries/{id}/values/{valueId} (404 for missing/wrong dictionary).
 
-- `GET /api/attributes?type=DICTIONARY`: ordered global definitions containing
-  code, name, type, multiValued and dictionaryId. Omitting type returns all
-  definitions, invalid enum values return 400. Definitions are small catalog
-  metadata (approximately 300), not product/value data. No mutation API was added.
-- `GET /api/dictionaries/{id}/values/{valueId}`: one selected value with its
-  label, or 404 when absent or belonging to a different dictionary.
+Table layout and query state:
 
-TanStack Query keys include the parameters that determine each response. Fetch
-receives its AbortSignal, so obsolete requests are cancelled; responses remain
-isolated by key. Previous product rows may remain visible under the loading
-indicator during refetch. The grid is mounted only after its first total count
-is known to prevent it resetting a deep-linked page prematurely. Empty results,
-out-of-range pages, loading and API/network failures have distinct states.
-ProblemDetail details and field errors are displayed with a Retry action.
+Only name and modification date are sortable. EAN identifies rows. Paths have
+hover text, statuses use Chips, and completeness displays a fraction and progress;
+0/0 is 100% complete. Dates use English formatting and local time.
+Narrow screens stack filters and retain horizontal scrolling inside the grid.
 
-Verification from frontend/:
+In document-scroll mode, MUI 9.19 autoHeight renders all
+rows on the current page with no inner vertical scrollbar, so the document owns
+vertical scrolling and the footer follows the rows. There is no fixed table
+height or CSS scrollbar hiding. The tradeoff is no row virtualization for the
+page; the existing 100-row maximum bounds the DOM. Empty/loading overlays have
+a modest height rather than a large empty frame. Theme-level header styles cover
+the column headers and right-side filler uniformly.
+
+TanStack Query keys include request-relevant state and Fetch receives AbortSignal.
+keepPreviousData preserves the last total/rows during refetch, but the count
+badge says Updating results and an explicit stale-results message is displayed.
+Previous rows are not current selection targets; row selection remains disabled.
+Future bulk controls must also respect isPlaceholderData/isFetching.
+The first grid is mounted only after its count is known; out-of-range URLs show
+a return-to-first-page action instead of silently clamping navigation.
+
+Verification:
 
 ```powershell
+npm.cmd run format
+npm.cmd run format:check
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd test
@@ -1500,33 +1558,69 @@ npm.cmd run build
 npm.cmd run preview
 ```
 
-Type checking, lint and all 23 Vitest/Testing Library tests passed. Tests cover
-URL parsing/round trips, invalid input, page reset, router back/forward,
-debounce cancellation, bounded/encoded API requests, ProblemDetail and
-completeness including 0/0. Backend integration tests cover the supporting
-read endpoints and the full 51-test backend suite passed.
+This refactor passed format:check, type checking, lint, 36 automated tests and
+production build. All original 23 tests remain, updated for imports/URL pages.
+Regressions exercise real Data Grid pagination, equivalent sorting callbacks,
+stale results, focus across debounce commits, pending Clear, Back/Forward,
+invalid references, network recovery and dictionary text synchronization.
+Backend contracts were unchanged; backend tests were not rerun for this
+frontend-only refactor (the previous suite passed 51 tests).
 
-A separate browser smoke test used the existing product_catalog_small database
-with 2,000 products, a temporary backend on port 8081 and the Vite proxy. It
-verified real rows, text search (193 headphone matches), a deep-linked global
-dictionary value (ID 100, two matching products), labels outside the first
-20 results and reload on page 3 (rows 61–80 of 1,333 ACTIVE products).
-A narrow viewport was inspected without document overflow; no application
-console errors were reported. No existing records were changed or regenerated.
-Browser inspection used the chrome-devtools-cli skill; this is a smoke test,
-not an automated full-browser regression suite.
+Browser verification used chrome-devtools-cli with current backend code on 8081,
+Vite on 5174, and the existing product_catalog_small database (2000 products).
+It reproduced the original bug and verified pages 2/3/previous, URL/API offsets,
+20/50/100 page sizes, both name-sort directions, filter page reset, search across
+debounce pauses without focus loss, pending Clear, Back/Forward, reload and
+restoration of dictionary value 100 outside the first 20 results.
+Grid heights were 1388/3308/6508 px for 20/50/100 rows and 236 px for two rows;
+virtual-scroller scrollHeight equalled clientHeight. Header/filler colours matched.
+An actual 504 px viewport had no horizontal document overflow, with grid scrolling
+available. No application console errors appeared after reload. These are browser
+smoke checks, not a persisted full-browser regression suite. No records were
+generated, deleted or updated.
 
-Known limitations: product creation/edit forms and frontend bulk operations
-remain pending. The initial production bundle includes Material UI/Data Grid
-and is about 1.15 MB minified (351 KB gzip); Vite emits a chunk-size warning.
-Build succeeds, but no production load-time performance claim is made.
-Dictionary search currently exposes the first 20 matches rather than infinite
-scroll. Route-based code splitting and a broader browser test suite can follow
-when additional screens are introduced.
+Known limitations: product forms, notifications and frontend bulk remain pending.
+The bundle is approximately 1.16 MB minified (353 KB gzip), and Vite still emits
+its chunk-size warning; build succeeds. Dictionary search exposes the first
+20 matches rather than infinite scroll. Auto-height deliberately renders up to
+100 rows, so no large-page virtualization performance claim is made.
 
-Library references: [Vite setup](https://vite.dev/guide/),
-[MUI Data Grid](https://mui.com/x/react-data-grid/),
-[TanStack Query installation](https://tanstack.com/query/latest/docs/framework/react/installation).
+References: [MUI layout](https://mui.com/x/react-data-grid/layout/),
+[Prettier options](https://prettier.io/docs/options).
+
+### Viewport workspace follow-up
+
+Type files inside types/ use plain domain names (api.ts, product.ts, list.ts and
+category-option.ts). Frontend tests use *.spec.ts or *.spec.tsx. Vitest retains
+automatic discovery of the same 36 regression tests.
+
+Data Grid Community does not expose a document-sticky header for autoHeight via
+its public API. Rather than moving internal grid nodes or cloning headers, the
+large-screen alternative uses a flex workspace occupying 100dvh when width is
+at least 1200px and height at least 800px. AppBar, title and filters stay outside
+the scrolling grid. Their natural heights determine remaining space, without
+hardcoded offsets or ResizeObserver bookkeeping. The grid owns the only vertical
+scrollbar, its native column headers stay visible, and its pagination stays at
+the bottom of the available workspace. Rows are virtualized in this mode.
+
+On narrow or short screens the document owns vertical scrolling, AppBar remains
+sticky, and filters/column headers scroll normally so pinned controls do not
+consume most of the viewport. The grid retains autoHeight and horizontal scroll.
+This deliberately replaces the previous always-auto-height desktop behaviour:
+the desktop table now follows the viewport, not the number of page rows. The
+100-row limit and all URL/debounce/sorting semantics are unchanged. Dropdowns
+and autocomplete retain MUI portals above the workspace layers. No backend or
+data changes are part of this follow-up.
+
+Follow-up verification: all 36 tests were discovered under .spec names and
+format:check, typecheck, lint and build passed. Browser checks against the unchanged
+small database covered 20/50/100 rows at 1440x1000: the document remained exactly
+viewport-high while the native grid scrolled, with header/filters/footer visible
+and separated. Pagination, descending sorting, debounced search and the category
+autocomplete popup worked. At 1440x650 the workspace switched back to document
+scrolling and auto-height, rather than compressing controls into a short viewport.
+The narrow-screen fallback and console were also inspected. The previous
+bundle-size warning remains; no production performance claim is made.
 
 ### Pending
 

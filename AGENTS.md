@@ -49,7 +49,7 @@ The seven domain tables are `category`, `attribute`, `category_attribute`, `dict
 - Bulk update is synchronous, batched and allows partial success. Support explicit product selection and selection of all products matching current filters. Resolve matching targets on the server; do not fetch all IDs into the browser.
 - Establish the target set before changing filter-affecting values (e.g. capture target EANs and versions) so products are not skipped or processed twice. Define selection/concurrency semantics explicitly. Respect optimistic locking, validation, applicability, completeness and timestamps on each update. Bulk SQL/JPQL must enforce concurrency explicitly if used.
 - Isolate failures so an invalid product or optimistic locking conflict does not roll back unrelated successful updates. Do not catch a persistence failure and continue in a rollback-only transaction. Keep batches and persistence contexts bounded. Return total, success, skipped and failed counts with useful reasons; avoid unbounded response payloads.
-- Multi-valued bulk update replace-versus-append semantics are not yet finalized. Confirm or explicitly propose the behavior before implementation. Do not silently introduce asynchronous jobs or extra tables.
+- Multi-valued bulk updates replace the entire value set of the selected attribute. Append and empty-list clearing are not supported. Do not silently introduce asynchronous jobs or extra tables.
 
 ## API, frontend and performance
 
@@ -58,6 +58,23 @@ The seven domain tables are `category`, `attribute`, `category_attribute`, `dict
 - Store list filters, sorting and pagination in URL query parameters. Use TanStack Query for server state, React Hook Form for form state, React Router for URL state and local React state for UI state. Invalidate affected queries after mutations. Show conflict, loading, validation and bulk result states clearly.
 - Expected data: 200,000 products, ~500 categories (generated depth up to 6), ~300 attributes, a 50,000-entry dictionary, ~20 attribute values per product (~4 million rows). Provide a reproducible, efficient generator with realistic distributions and valid ACTIVE products.
 - Avoid loading whole product tables or attribute collections. Calculate list completeness for the selected page efficiently. Use suitable indexes and set-based queries; consider PostgreSQL trigram indexes for substring search when justified. Measure actual performance before claiming scalability.
+
+## Frontend standards
+
+- Files inside types/ use domain names without a redundant .types suffix (for example types/product.ts). Frontend tests use *.spec.ts or *.spec.tsx when JSX is present.
+- Avoid unnecessary nested scroll regions. Prefer one vertical scroll owner. When document-sticky headers are unsupported by the grid, a viewport-sized desktop workspace may keep controls outside the grid and use only its native scroll region; short/mobile screens retain document scrolling.
+
+- Prefer const arrow functions for components, hooks, utilities, API functions and callbacks, including generic functions. Keep class constructors and methods where appropriate. ESLint enforces this convention, TypeScript type-only imports and the existing React Hooks rules.
+- The committed frontend Prettier configuration is authoritative: four spaces, no tabs, semicolons, single quotes for JavaScript, double quotes for JSX, trailing commas, 100-column print width, parenthesized arrow arguments, LF and one JSX attribute per line. Run `npm.cmd run format:check` before delivery, alongside typecheck, lint, tests and build.
+- Use multiline JSX trees with parenthesized returns, readable props/styles and blank lines between logical sections. Formatting tools do not replace manual readability review. Avoid multiple independent statements on one line.
+- Keep shared domain/API types in `src/types/` grouped by topic. Feature-specific types belong to local `types/` directories. Separate components, hooks, utils and API communication where useful, without empty directories or speculative abstractions. API modules perform backend communication, not tree processing or presentation.
+- Keep TypeScript strict. Avoid unjustified `any`, use type-only imports and retain the TypeScript and React Hooks lint rules.
+- Use the Material UI theme for shared colours and global component styles. Local `sx` is appropriate for component-specific layout.
+- The URL is the source of truth for committed list filters, sorting and pagination. Public URL pages start at 1; Data Grid and REST API pages start at 0. Keep public URL serialization separate from HTTP query construction.
+- Do not remount inputs or tables to synchronize state or repair interactions. Preserve focus, cancel stale debounce work on external navigation and keep local typing state transient.
+- Memoize controlled Data Grid models where their identity affects behaviour. Ignore sorting/pagination callbacks that repeat the current model, rather than resetting pages unnecessarily.
+- Treat previous query data as stale during refetch, never as the current selection target. TanStack Query remains responsible for server state.
+- Test actual interactions: pagination, sorting, typing/debounce/focus, clear during pending work, Back/Forward, invalid reference filters and request construction. Initial-render tests alone are insufficient.
 
 ## Local workflow and testing
 
