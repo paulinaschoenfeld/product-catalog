@@ -834,6 +834,8 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Synchronous explicit/filtered bulk attribute replacement with partial success.
 - [x] Version-checked JDBC batches, failure isolation and bounded bulk summaries.
 - [x] Bulk validation, filter-affecting updates, concurrency and rollback integration tests.
+- [x] Explicit, seeded JDBC data generator with small/full presets and empty-database protection.
+- [x] Generator integrity/reproducibility tests and read-only dataset verification SQL.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -849,8 +851,8 @@ ProductService compares the client version, validates the aggregate and
 coordinates attribute changes with the parent in one transaction.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The complete backend suite passed: 45 tests, zero failures,
-errors or skipped tests (11 bulk tests, 12 product API/service tests, 8 listing tests,
+Desktop running. The complete backend suite passed: 50 tests, zero failures,
+errors or skipped tests (5 generator tests, 11 bulk tests, 12 product API/service tests, 8 listing tests,
 9 category/dictionary tests, 4 mapping tests and the application context test).
 
 ### Category and dictionary API
@@ -1260,9 +1262,143 @@ The operation is synchronous with no persistent job/results history. A lost
 request/connection can leave earlier batches committed; replaying the request
 takes a new selection snapshot and may increment versions again.
 
+### Test data generator
+
+The generator is opt-in through the `generate` Spring profile. Normal application
+startup never invokes it. It runs without an HTTP server and closes the application
+context when generation finishes. Flyway still applies V1 and Hibernate still
+validates mappings. No constraints are disabled.
+
+Use a separate empty database and stop other writers to that database during
+generation. The generator checks all seven domain tables under an exclusive
+metadata transaction lock and refuses a nonempty database without removing data.
+Two concurrent generator starts cannot both pass that check. It never resets
+identity sequences, truncates tables or deletes Docker volumes. A failed run can
+leave earlier committed batches present: rerunning then refuses to proceed.
+There is deliberately no resume or automatic reset mechanism.
+
+PowerShell example for a small dataset, starting from the repository root with
+the development PostgreSQL container available. The database creation command
+creates a new database and fails if that name already exists:
+
+```powershell
+docker compose up -d
+docker compose exec postgres createdb -U catalog_user product_catalog_small
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/product_catalog_small'
+Set-Location backend
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=generate" "-Dspring-boot.run.arguments=--generator.dataset=small --generator.seed=42"
+```
+
+For the full dataset, create a different empty database, then explicitly select
+the full preset (these commands perform the full write only when you run them):
+
+```powershell
+# From the repository root
+docker compose exec postgres createdb -U catalog_user product_catalog_full
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/product_catalog_full'
+Set-Location backend
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=generate" "-Dspring-boot.run.arguments=--generator.dataset=full --generator.seed=42"
+```
+
+Replace the database user if your environment overrides DB_USER. DB_USER,
+DB_PASSWORD and DB_URL use the existing connection configuration. Use the same
+DB_URL when starting the API normally to inspect generated data. The generator
+also works from the packaged application with
+`java -jar target/product-catalog-0.0.1-SNAPSHOT.jar --spring.profiles.active=generate --generator.dataset=small`.
+
+| Property | Small default | Full default / meaning |
+|---|---:|---|
+| `generator.dataset` | `small` | `full` selects the larger defaults below. |
+| `generator.products` | 2,000 | 200,000, minimum 1. |
+| `generator.categories` | 60 | 500, minimum 12. |
+| `generator.attributes` | 90 | 300, minimum 24. |
+| `generator.dictionary-values` | 500 | 50,000 entries in Brands, minimum 10. |
+| `generator.seed` | 42 | Seed for structure, values, names and dates. |
+| `generator.batch-size` | 500 | Products per transaction, range 1–2,000. |
+| `generator.max-depth` | 6 | Range 1–6, counting roots as level 1. |
+| `generator.reference-time` | `2026-01-01T00:00:00Z` | Fixed date anchor for reproducible timestamps. |
+
+Any numeric size overrides its preset independently. For example, append
+`--generator.products=10000 --generator.batch-size=250` to the run arguments.
+The Brands size is configurable. Two additional dictionaries, Colours and
+Materials, each have 12 entries, so total dictionary values equal the configured
+Brands size plus 24.
+
+Structure and distribution:
+
+- Six domains cover Electronics, Books, Clothing, Home, Sports and Beauty.
+  Categories have readable collection names, varying branching and up to the
+  configured depth. The default tree includes a six-level branch.
+- Shared attributes include brand, origin, warranty, refurbished, colour,
+  material, weight and description. Domain attributes cover features,
+  measurements, certifications and collections. All definitions are assigned.
+  Base definitions are inherited; extra definitions are assigned deeper.
+  Optional descendant colour assignments deliberately overlap a required
+  ancestor assignment to exercise required-OR inheritance.
+- About 70% of selections go to six featured categories with domain weights
+  35/20/18/12/10/5; the remainder samples the category tail. Dictionary sampling
+  favours the first ten values 80% of the time and otherwise samples the full
+  dictionary. These are intentionally uneven synthetic distributions.
+- Two thirds of products are ACTIVE. DRAFT products have several missing-required
+  probabilities, including complete and very incomplete drafts. ACTIVE goals
+  range from 17–24 values, DRAFT goals from 14–22, subject to available applicable
+  definitions. The full preset should average around 20 values, approximately
+  four million rows; the exact count depends on seed and configuration, and is
+  reported rather than forced. Very small attribute sets can yield lower averages.
+- Multi-valued attributes generate several values, with distinct dictionary
+  selections within an attribute. False and zero are valid generated values.
+  Modification dates span the year before reference-time, biased toward recent
+  dates. Product names use domain nouns and human-readable variants.
+
+Integrity and bounded writes:
+
+The metadata transaction creates the tree, three dictionaries, definitions and
+assignments. The large dictionary uses INSERT SELECT generate_series. Identity
+IDs are generated by PostgreSQL and read back, never guessed. Effective definitions
+are loaded once through CategoryService. Each product is checked by the existing
+pure ProductValidator.validatePrepared before being inserted; there is no
+per-product service call or validation query. Membership maps contain dictionary
+metadata only. EANs are unique 13-digit text identifiers with leading zeros;
+product versions start at zero.
+
+Product batches commit parent rows and their values atomically, retaining only
+one batch in memory. Attribute inserts are chunked at 1,000 rows. The generate
+profile enables the PostgreSQL driver's reWriteBatchedInserts setting for these
+inserts. Metadata and each product batch have explicit independent transactions.
+Logs report committed product/value counts and actual metadata, batch, product
+stage and total elapsed times. No generated records or database dumps are stored
+in the repository.
+
+Reproducibility means equivalent logical data for the same settings/seed and
+generator version, on a fresh database. Identity IDs may differ when sequences
+have previously advanced. The fixed date anchor avoids clock-dependent data.
+
+Verification:
+
+`backend/src/main/resources/generator/verify-data.sql` contains read-only queries
+for violations, row counts, average values, hierarchy depth/cycles, popular
+categories and dictionary values, modification dates and completeness groups.
+The first query must return zero violations in every row. It is intentionally a
+whole-dataset check and may be expensive on the full preset.
+
+```powershell
+# From backend/, for the small database
+Get-Content .\src\main\resources\generator\verify-data.sql -Raw |
+  docker compose -f ..\docker-compose.yml exec -T postgres psql -U catalog_user -d product_catalog_small -v ON_ERROR_STOP=1
+```
+
+PostgreSQL/Testcontainers tests verify integrity, counts, depth, types, dictionary
+membership, cardinality, ACTIVE completeness, repeated seeds, nonempty database
+refusal and opt-in startup. A measured isolated fixture with seed 42 contained
+300 products, 30 categories, 90 attributes, 124 dictionary values and 5,860 product
+values (19.53 per product), and took approximately 1.43 seconds for generation
+alone, excluding application/container startup. This small correctness fixture
+is not a throughput estimate for 200,000 products. The full dataset has not been
+generated or benchmarked, and existing product queries have not been optimized
+as part of this feature.
+
 ### Pending
 
-- [ ] Production-like data generator.
 - [ ] React frontend initialization.
 - [ ] Frontend product list, filtering, and pagination.
 - [ ] Dynamic product form.

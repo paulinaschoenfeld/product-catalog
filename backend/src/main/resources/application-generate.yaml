@@ -1,0 +1,7 @@
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    hikari:
+      data-source-properties:
+        reWriteBatchedInserts: true
