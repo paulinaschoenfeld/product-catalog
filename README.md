@@ -817,12 +817,30 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Testcontainers configuration using PostgreSQL 17.
 - [x] Initial application context test.
 - [x] Initial Flyway database schema migration.
+- [x] Verify database migration in Testcontainers.
+- [x] JPA entity mappings.
+- [x] Repository implementation.
+
+The persistence layer maps all seven domain tables using unidirectional lazy
+to-one relationships. Integration tests use PostgreSQL 17 through the existing
+Testcontainers configuration, apply Flyway V1, and validate the schema with
+Hibernate. They cover round trips after flush/clear, composite category attribute
+identity, all attribute value types, multiple values, and product version updates.
+
+Product exposes an explicit timestamp update method for future transactional
+services to call when attribute values change. It advances the timestamp by at
+least one microsecond, matching PostgreSQL timestamp precision and ensuring that
+the parent becomes dirty. JPA manages the version; it has no public setter.
+Client version comparison, conflict handling, dictionary input normalization,
+aggregate validation, and automatic coordination of attribute changes with the
+parent product remain part of the service implementation.
+
+Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
+Desktop running. The persistence implementation was verified with 5 passing
+backend tests (4 mapping tests and the existing application context test).
 
 ### Pending
 
-- [ ] Verify database migration in Testcontainers.
-- [ ] JPA entity mappings.
-- [ ] Repository implementation.
 - [ ] Business logic and validation.
 - [ ] REST API implementation.
 - [ ] Optimistic locking implementation.
