@@ -1,5 +1,5 @@
 import { capitalizeFirst } from '../../../shared/utils/presentation';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
     Alert,
     Autocomplete,
@@ -27,6 +27,7 @@ interface ProductFiltersProps {
     clear: () => void;
     commitSearch: (value: string) => void;
     navigationKey: string;
+    onValidityChange?: (valid: boolean) => void;
 }
 
 export const ProductFilters = ({
@@ -35,6 +36,7 @@ export const ProductFilters = ({
     clear,
     commitSearch,
     navigationKey,
+    onValidityChange,
 }: ProductFiltersProps) => {
     const categories = useQuery({
         queryKey: ['categories'],
@@ -54,6 +56,14 @@ export const ProductFilters = ({
     const invalidAttribute =
         attributes.isSuccess && state.attributeCode !== undefined && !definition;
 
+    const valid =
+        !invalidCategory &&
+        !invalidAttribute &&
+        !(state.categoryId !== undefined && !categories.isSuccess) &&
+        !(state.attributeCode !== undefined && !attributes.isSuccess);
+    useEffect(() => {
+        onValidityChange?.(valid);
+    }, [valid, onValidityChange]);
     const categoryValue =
         category ??
         (state.categoryId === undefined

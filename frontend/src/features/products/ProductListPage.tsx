@@ -1,3 +1,6 @@
+import { useMemo, useState } from 'react';
+import { useBulkSelection } from '../bulk/hooks/useBulkSelection';
+import { BulkToolbar } from '../bulk/components/BulkToolbar';
 import { Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchProducts } from './api';
@@ -9,6 +12,7 @@ import { workspaceMedia } from '../../shared/utils/workspaceLayout';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 export const ProductListPage = () => {
+    const [filtersValid, setFiltersValid] = useState(true);
     const location = useLocation();
     const list = useProductListParams();
     const { state, canonical } = list;
@@ -22,13 +26,23 @@ export const ProductListPage = () => {
         query.data &&
         state.page > 0 &&
         state.page >= query.data.totalPages;
-    const countLabel = query.isFetching
-        ? 'Updating results…'
-        : query.data
-          ? query.data.totalElements === 0
-              ? 'No products found'
-              : `${query.data.totalElements.toLocaleString('en-GB')} ${query.data.totalElements === 1 ? 'product' : 'products'} found`
-          : 'Product directory';
+    const ready =
+        filtersValid &&
+        query.isSuccess &&
+        !query.isFetching &&
+        !query.isPlaceholderData &&
+        !outsidePage;
+    const visibleEans = useMemo(() => query.data?.content.map((p) => p.ean) ?? [], [query.data]);
+    const selection = useBulkSelection(state, visibleEans, ready);
+    const countLabel = query.isError
+        ? 'Results unavailable'
+        : query.isFetching
+          ? 'Updating results…'
+          : query.data
+            ? query.data.totalElements === 0
+                ? 'No products found'
+                : `${query.data.totalElements.toLocaleString('en-GB')} ${query.data.totalElements === 1 ? 'product' : 'products'} found`
+            : 'Product directory';
     return (
         <Stack
             spacing={3}
@@ -86,6 +100,7 @@ export const ProductListPage = () => {
                 clear={list.clear}
                 commitSearch={list.commitSearch}
                 navigationKey={list.navigationKey}
+                onValidityChange={setFiltersValid}
             />
             {query.error && (
                 <QueryError
@@ -122,12 +137,12 @@ export const ProductListPage = () => {
                     </Stack>
                 </Paper>
             )}
-            <Box
-                role="toolbar"
-                aria-label="Product results"
-            >
-                <Typography role="status">{countLabel}</Typography>
-            </Box>
+            <BulkToolbar
+                selection={selection}
+                ready={ready}
+                total={ready ? (query.data?.totalElements ?? 0) : 0}
+                countLabel={countLabel}
+            />
             {!query.error && query.data && !outsidePage && (
                 <ProductTable
                     data={query.data}
@@ -137,6 +152,10 @@ export const ProductListPage = () => {
                     onSortChange={list.changeSort}
                     loading={query.isFetching}
                     stale={query.isPlaceholderData}
+                    selectionModel={selection.gridModel}
+                    onSelectionChange={selection.changeGrid}
+                    selectionDisabled={!ready}
+                    filteredSelection={selection.selection.mode === 'FILTERED'}
                 />
             )}
             <Typography

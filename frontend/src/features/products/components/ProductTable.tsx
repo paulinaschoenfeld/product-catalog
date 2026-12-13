@@ -1,3 +1,4 @@
+import type { GridRowSelectionModel } from '@mui/x-data-grid';
 import { useMemo } from 'react';
 import { Paper, Stack, Typography, useMediaQuery } from '@mui/material';
 import { workspaceMedia, workspaceQuery } from '../../../shared/utils/workspaceLayout';
@@ -18,6 +19,10 @@ interface ProductTableProps {
     onSortChange: (model: GridSortModel) => void;
     loading: boolean;
     stale: boolean;
+    selectionModel?: GridRowSelectionModel;
+    onSelectionChange?: (model: GridRowSelectionModel) => void;
+    selectionDisabled?: boolean;
+    filteredSelection?: boolean;
 }
 
 const getRowId = (row: ProductListItem) => row.ean;
@@ -46,6 +51,10 @@ export const ProductTable = ({
     onSortChange,
     loading,
     stale,
+    selectionModel,
+    onSelectionChange,
+    selectionDisabled,
+    filteredSelection,
 }: ProductTableProps) => {
     const location = useLocation();
     const returnUrl = location.pathname + location.search;
@@ -127,7 +136,16 @@ export const ProductTable = ({
                     disableColumnFilter
                     disableColumnMenu
                     disableRowSelectionOnClick
-                    rowSelection={false}
+                    checkboxSelection
+                    disableRowSelectionExcludeModel
+                    keepNonExistentRowsSelected
+                    rowSelectionModel={selectionModel}
+                    onRowSelectionModelChange={onSelectionChange}
+                    isRowSelectable={() => !selectionDisabled}
+                    slotProps={{
+                        baseCheckbox: { disabled: selectionDisabled || filteredSelection },
+                        rowCheckbox: { disabled: selectionDisabled || filteredSelection },
+                    }}
                     slots={slots}
                     rowHeight={64}
                     sx={{ '--DataGrid-overlayHeight': '144px' }}

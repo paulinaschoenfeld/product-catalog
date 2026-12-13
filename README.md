@@ -1787,7 +1787,80 @@ These changes remain part of the uncommitted validation/UX iteration.
 - [x] Dynamic product form.
 - [x] Inline dictionary value creation and search.
 - [x] Category change data loss warning.
-- [ ] Frontend bulk operations.
+- [x] Frontend bulk operations.
 - [ ] Performance verification.
 - [ ] Full application Docker Compose setup.
 - [ ] Final documentation review.
+
+
+### Frontend bulk attribute updates
+
+The results toolbar supports two explicit selection modes. Checkbox selection
+(EXPLICIT) retains string EANs, including leading zeros, across pages, page-size
+changes and sorting. The grid header selects the current page. Committing new
+filter criteria clears selection; transient search typing and a dictionary
+attribute without a value do not change the actual selection criteria.
+
+Select all N matching products switches to FILTERED, targeting all products
+matching the committed HTTP filter, without downloading IDs or iterating pages.
+Individual exclusions are unavailable; Clear selection returns to EXPLICIT.
+Pagination and sorting are never part of a bulk filter. Stale rows, refetches,
+invalid reference filters and list errors block selection and bulk execution.
+The dialog captures the selection when opened. The displayed filtered count is
+an estimate; the backend establishes the actual target set when execution starts.
+
+The dialog loads all attribute definitions once and reuses the product editor's
+typed fields, dictionary search/creation, validation rules and lossless numeric
+serialization. It replaces the complete value set of one attribute, preserving
+other attributes, category and status. It requires 1-1000 valid values (exactly
+one for single-valued attributes); an empty set cannot clear the attribute.
+Boolean false and numeric zero remain valid. Dictionary chips preserve selections
+outside current bounded search results. Inline dictionary creation remains an
+independent database write, even if the bulk dialog is cancelled.
+
+The product scope, attribute and replacement values are visible before writing.
+An explicit replacement confirmation is required and resets when values change.
+Unfiltered FILTERED operations additionally require entire-catalog confirmation.
+The backend checks applicability and every product's integrity and ACTIVE
+completeness independently. Missing and inapplicable products are skipped;
+validation, version conflict and write errors count as failed products.
+
+The synchronous operation can take time. While writing, controls, dialog closing
+and internal navigation are blocked; leaving the browser triggers its unload
+warning. There is no server cancellation, automatic mutation retry, undo, dry-run,
+or exact compatibility preview. A network/infrastructure error may leave committed
+batches, so the dialog reports an unknown outcome and asks the user to refresh
+and review products before starting another operation. The uncertain request
+cannot be resubmitted from that dialog.
+
+A persistent result dialog shows total, updated, skipped and failed counts, with
+readable reasons and bounded example EANs clearly labelled as samples. HTTP 200
+can mean partial success, zero updates or an empty target set. Snackbars supplement
+the detailed result. Lists and product details are invalidated after a final
+response and after an uncertain failure; final responses clear selection without
+changing URL filters, sorting or pagination. Filter-affecting writes can remove
+products from the current list; the existing out-of-range-page recovery remains.
+
+Verification for this iteration: 114 frontend tests pass (all previous 91 plus
+23 bulk tests). Coverage includes real Data Grid checkbox/page/sort interactions,
+stale-row blocking, dictionary chips and inline creation, all four types, false,
+zero, decimal precision, request modes, confirmation, pending navigation blocking,
+result reasons, indexed HTTP 400 errors, unknown network outcomes, cache invalidation
+and filter-affecting refresh/page recovery. format:check, typecheck, lint, test,
+build and git diff --check pass. The existing Vite chunk-size warning remains.
+
+Browser smoke tests used the separate bulk_review database in PostgreSQL 17
+container product-catalog-form-review-20261213 (port 55432), backend port 8083 and
+Vite port 5176. Four small fixture products were used; developer data and the
+generator were untouched. Explicit selection across two pages replaced a repeated
+text attribute for two products and skipped one inapplicable product, showing a
+real 3/2/1/0 partial summary. GETs and reopening edit confirmed values, versions,
+timestamps and preserved other attributes, category and status. A FILTERED
+Colour=Red replacement with Blue updated three products and refreshed the Red
+list to zero results. At 390x844 the document had no horizontal overflow; Slow 3G
+emulation exposed the pending state and disabled controls. A clean full reload
+and reopened editor had no console errors. Transient Vite reload errors occurred
+while files were being edited and were absent after reload. Failure injection,
+all-catalog confirmation and the other result reasons were covered by automated
+mocked-HTTP tests, not destructive browser scenarios. No full-catalog write or
+performance measurement was performed; backend code/contracts were unchanged.
