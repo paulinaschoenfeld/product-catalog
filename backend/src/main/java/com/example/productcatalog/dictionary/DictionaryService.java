@@ -8,6 +8,11 @@ import org.springframework.transaction.annotation.Isolation;
 
 @Service
 public class DictionaryService {
+    @Transactional(readOnly = true)
+    public DictionaryValueResponse get(Long dictionaryId, Long valueId) {
+        return values.find(dictionaryId, valueId)
+                .orElseThrow(() -> new ResourceNotFoundException("Dictionary value does not exist in this dictionary"));
+    }
     private final DictionaryRepository dictionaries;
     private final DictionaryValueQueries values;
     public DictionaryService(DictionaryRepository dictionaries, DictionaryValueQueries values) {

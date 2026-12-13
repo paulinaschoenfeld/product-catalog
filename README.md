@@ -836,6 +836,8 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Bulk validation, filter-affecting updates, concurrency and rollback integration tests.
 - [x] Explicit, seeded JDBC data generator with small/full presets and empty-database protection.
 - [x] Generator integrity/reproducibility tests and read-only dataset verification SQL.
+- [x] React/TypeScript frontend initialization and server-side product list UI.
+- [x] URL-based list state, dictionary autocomplete, frontend checks and integration smoke test.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -851,9 +853,9 @@ ProductService compares the client version, validates the aggregate and
 coordinates attribute changes with the parent in one transaction.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The complete backend suite passed: 50 tests, zero failures,
+Desktop running. The complete backend suite passed: 51 tests, zero failures,
 errors or skipped tests (5 generator tests, 11 bulk tests, 12 product API/service tests, 8 listing tests,
-9 category/dictionary tests, 4 mapping tests and the application context test).
+10 category/dictionary tests, 4 mapping tests and the application context test).
 
 ### Category and dictionary API
 
@@ -1397,10 +1399,137 @@ is not a throughput estimate for 200,000 products. The full dataset has not been
 generated or benchmarked, and existing product queries have not been optimized
 as part of this feature.
 
+### Frontend
+
+The `frontend/` application uses strict TypeScript, React 19.3.1, Vite 8.4.2,
+Material UI 9.6.0, MUI X Data Grid Community 9.19.0, TanStack Query 5.108.7
+and React Router 7.18.7. React Hook Form 7.93.0 is installed for the upcoming
+product forms. Versions are pinned in package.json and package-lock.json.
+No paid MUI components or global client state store are used.
+
+Development was verified with Node.js 24.22.1 and npm 11.19.1. Use Node 24 LTS
+(the package requires Node >=24). On Windows, npm.cmd avoids PowerShell script
+execution policy issues without changing machine policy.
+
+Start the backend on port 8080 against the database you want to inspect:
+
+```powershell
+# From backend/, optionally set DB_URL to an existing populated database first
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/product_catalog_small'
+.\mvnw.cmd spring-boot:run
+```
+
+In another terminal:
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open `http://localhost:5173/products`. Vite forwards relative `/api` calls to
+`http://localhost:8080`. Components contain no backend host addresses.
+For a separate smoke-test backend, set `$env:API_PROXY_TARGET='http://localhost:8081'`
+before starting Vite. Production hosting must serve the SPA with an index.html
+fallback for client routes and forward `/api` to the backend. Full application
+Docker orchestration is still pending.
+
+Structure:
+
+- `src/app/`: theme, providers, layout and routing. Root redirects to /products;
+  unmatched routes display a real not-found page. Future creation/edit routes
+  can be added under the same layout without placeholder actions.
+- `src/api/`: fetch client, ProblemDetail error type and API contract types.
+- `src/features/products/`: list page, filters, typed URL parsing/serialization,
+  routing-state hook and completeness rendering.
+- `src/features/categories/`: tree fetching and iterative path flattening.
+- `src/features/dictionaries/`: definition/value reads and remote autocomplete.
+- `src/shared/`: transient debounced input, debounce hook and retryable errors.
+
+The product grid requests server filtering, sorting and pagination. EAN is the
+row key. Only name and modification date are sortable. Category paths use slash
+separators with full text available on hover, statuses use Chips, and completeness
+shows a fraction and accessible progress bar. Zero required attributes display
+0/0 and 100%. Dates use English formatting and the browser's local time zone.
+Filters stack on narrow screens; the grid scrolls horizontally to retain columns.
+
+All applied filters and pagination/sort settings live in the URL. Invalid numeric,
+enum and sort values are sanitized and replaced with a canonical URL. Changes
+to filters/sort reset page to zero; changing page size also resets page.
+Back/forward navigation and reload restore state. The only local input state is
+transient typing before a 300 ms debounce and the dictionary search text.
+Navigation discards uncommitted text, so a pending debounce cannot restore a
+filter after Clear filters. Clearing filters preserves sorting and page size.
+
+An attribute can appear alone in the URL while choosing its value. This is a
+pending UI selection: the backend request includes a dictionary filter only
+after both attributeCode and dictionaryValueId are present. Changing attribute
+clears its previous value. Dictionary attributes are global and remain available
+without selecting a category. Categories use their full paths.
+
+Dictionary autocomplete requests at most 20 matching values from the server,
+with client filtering disabled. It does not download the full dictionary.
+Type a more specific search to find values outside these results. A separately
+bounded selected-value read restores a deep-linked selection even when it is
+outside the first search page.
+
+Supporting read endpoints:
+
+- `GET /api/attributes?type=DICTIONARY`: ordered global definitions containing
+  code, name, type, multiValued and dictionaryId. Omitting type returns all
+  definitions, invalid enum values return 400. Definitions are small catalog
+  metadata (approximately 300), not product/value data. No mutation API was added.
+- `GET /api/dictionaries/{id}/values/{valueId}`: one selected value with its
+  label, or 404 when absent or belonging to a different dictionary.
+
+TanStack Query keys include the parameters that determine each response. Fetch
+receives its AbortSignal, so obsolete requests are cancelled; responses remain
+isolated by key. Previous product rows may remain visible under the loading
+indicator during refetch. The grid is mounted only after its first total count
+is known to prevent it resetting a deep-linked page prematurely. Empty results,
+out-of-range pages, loading and API/network failures have distinct states.
+ProblemDetail details and field errors are displayed with a Retry action.
+
+Verification from frontend/:
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test
+npm.cmd run build
+npm.cmd run preview
+```
+
+Type checking, lint and all 23 Vitest/Testing Library tests passed. Tests cover
+URL parsing/round trips, invalid input, page reset, router back/forward,
+debounce cancellation, bounded/encoded API requests, ProblemDetail and
+completeness including 0/0. Backend integration tests cover the supporting
+read endpoints and the full 51-test backend suite passed.
+
+A separate browser smoke test used the existing product_catalog_small database
+with 2,000 products, a temporary backend on port 8081 and the Vite proxy. It
+verified real rows, text search (193 headphone matches), a deep-linked global
+dictionary value (ID 100, two matching products), labels outside the first
+20 results and reload on page 3 (rows 61–80 of 1,333 ACTIVE products).
+A narrow viewport was inspected without document overflow; no application
+console errors were reported. No existing records were changed or regenerated.
+Browser inspection used the chrome-devtools-cli skill; this is a smoke test,
+not an automated full-browser regression suite.
+
+Known limitations: product creation/edit forms and frontend bulk operations
+remain pending. The initial production bundle includes Material UI/Data Grid
+and is about 1.15 MB minified (351 KB gzip); Vite emits a chunk-size warning.
+Build succeeds, but no production load-time performance claim is made.
+Dictionary search currently exposes the first 20 matches rather than infinite
+scroll. Route-based code splitting and a broader browser test suite can follow
+when additional screens are introduced.
+
+Library references: [Vite setup](https://vite.dev/guide/),
+[MUI Data Grid](https://mui.com/x/react-data-grid/),
+[TanStack Query installation](https://tanstack.com/query/latest/docs/framework/react/installation).
+
 ### Pending
 
-- [ ] React frontend initialization.
-- [ ] Frontend product list, filtering, and pagination.
 - [ ] Dynamic product form.
 - [ ] Dictionary management.
 - [ ] Category change data loss warning.

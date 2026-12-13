@@ -7,6 +7,10 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/dictionaries/{id}/values")
 public class DictionaryController {
+    @GetMapping("/{valueId}")
+    public DictionaryValueResponse get(@PathVariable Long id, @PathVariable Long valueId) {
+        return service.get(id, valueId);
+    }
     private final DictionaryService service;
     public DictionaryController(DictionaryService service) { this.service = service; }
 

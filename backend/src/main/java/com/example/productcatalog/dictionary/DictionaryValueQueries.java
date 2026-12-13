@@ -7,6 +7,12 @@ import java.util.Map;
 
 @Repository
 public class DictionaryValueQueries {
+    public java.util.Optional<DictionaryValueResponse> find(Long dictionaryId, Long valueId) {
+        return jdbc.query("select id,dictionary_id,value from dictionary_value where dictionary_id=:dictionaryId and id=:valueId",
+                Map.of("dictionaryId", dictionaryId, "valueId", valueId),
+                (rs, row) -> new DictionaryValueResponse(rs.getLong("id"), rs.getLong("dictionary_id"), rs.getString("value")))
+                .stream().findFirst();
+    }
     // Use PostgreSQL's whitespace class and lower(), exactly as the V1 unique index.
     private static final String NORMALIZED = "lower(regexp_replace(value, '^[[:space:]]+|[[:space:]]+$', '', 'g'))";
     private final NamedParameterJdbcTemplate jdbc;

@@ -34,6 +34,7 @@ class CategoryDictionaryTests {
     @Autowired CategoryController categoryController;
     @Autowired DictionaryController dictionaryController;
     @Autowired DictionaryValueQueries valueQueries;
+    @Autowired com.example.productcatalog.attribute.AttributeController attributeController;
     @Autowired PlatformTransactionManager transactions;
     MockMvc mvc;
 
@@ -46,7 +47,7 @@ class CategoryDictionaryTests {
         jdbc.update("delete from dictionary_value");
         jdbc.update("delete from dictionary");
         jdbc.update("delete from category");
-        mvc = MockMvcBuilders.standaloneSetup(categoryController, dictionaryController)
+        mvc = MockMvcBuilders.standaloneSetup(categoryController, dictionaryController, attributeController)
                 .setControllerAdvice(new RestExceptionHandler()).build();
     }
 
@@ -64,6 +65,25 @@ class CategoryDictionaryTests {
 
     private void assign(Long category, String code, boolean required) {
         jdbc.update("insert into category_attribute values (?,?,?)", category, code, required);
+    }
+
+    @Test
+    void globalDefinitionsAndSelectedValueReadDoNotRequireCategorySelection() throws Exception {
+        Long id = dictionary();
+        Long other = dictionary();
+        var value = dictionaries.create(id, "Selected brand");
+        attribute("text", false);
+        jdbc.update("insert into attribute(code,name,type,dictionary_id) values ('brand','Brand','DICTIONARY',?)", id);
+        mvc.perform(get("/api/attributes")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/attributes?type=DICTIONARY")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].code").value("brand"))
+                .andExpect(jsonPath("$[0].dictionaryId").value(id));
+        mvc.perform(get("/api/attributes?type=NUMBER")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/attributes?type=INVALID")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/dictionaries/{id}/values/{value}", id, value.id()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.value").value("Selected brand"));
+        mvc.perform(get("/api/dictionaries/{id}/values/{value}", other, value.id())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/dictionaries/{id}/values/9223372036854775807", id)).andExpect(status().isNotFound());
     }
 
     @Test
