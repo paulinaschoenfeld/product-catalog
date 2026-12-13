@@ -108,6 +108,7 @@ it('marks previous rows as stale during a delayed filter response', async () => 
     expect(
         await screen.findByText('Updating results. Previous rows are shown for reference.'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Product 1' })).not.toBeInTheDocument();
     await act(async () =>
         finish(page({ search: '', sort: 'name', direction: 'asc', page: 0, size: 20 })),
     );
@@ -115,6 +116,10 @@ it('marks previous rows as stale during a delayed filter response', async () => 
         expect(
             screen.queryByText('Updating results. Previous rows are shown for reference.'),
         ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByRole('link', { name: 'Product 1' })).toHaveAttribute(
+        'href',
+        '/products/0000000000001/edit',
     );
 });
 

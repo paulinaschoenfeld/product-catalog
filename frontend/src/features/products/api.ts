@@ -1,4 +1,22 @@
-import { get } from '../../api/client';
+import { get, post, put } from '../../api/client';
+import type {
+    CreateProductRequest,
+    UpdateProductRequest,
+    ProductResponse,
+} from '../../types/product';
+import { parseProduct, serializeProduct } from './utils/decimal';
+
+export const fetchProduct = (ean: string, signal?: AbortSignal) =>
+    get<ProductResponse>(`/api/products/${encodeURIComponent(ean)}`, signal, parseProduct);
+export const createProduct = (body: CreateProductRequest) =>
+    post<ProductResponse>('/api/products', body, parseProduct, serializeProduct);
+export const updateProduct = (ean: string, body: UpdateProductRequest) =>
+    put<ProductResponse>(
+        `/api/products/${encodeURIComponent(ean)}`,
+        body,
+        parseProduct,
+        serializeProduct,
+    );
 import type { Page } from '../../types/api';
 import type { ProductListItem } from '../../types/product';
 import type { ListParams } from './types/list';

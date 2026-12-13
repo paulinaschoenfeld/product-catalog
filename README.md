@@ -1403,7 +1403,7 @@ as part of this feature.
 
 The frontend uses strict TypeScript, React 19.3.1, Vite 8.4.2, Material UI 9.6.0,
 MUI X Data Grid Community 9.19.0, TanStack Query 5.108.7 and React Router 7.18.7.
-React Hook Form 7.93.0 is installed for future forms. Versions are pinned in
+React Hook Form 7.93.0 manages the product editor. Versions are pinned in
 package.json and package-lock.json. No paid components or global client store
 are used. Node.js 24.22.1 and npm 11.19.1 were used for verification.
 
@@ -1579,7 +1579,8 @@ available. No application console errors appeared after reload. These are browse
 smoke checks, not a persisted full-browser regression suite. No records were
 generated, deleted or updated.
 
-Known limitations: product forms, notifications and frontend bulk remain pending.
+At this milestone product forms and notifications were still pending; they are
+implemented in the product editor described below. Frontend bulk remains pending.
 The bundle is approximately 1.16 MB minified (353 KB gzip), and Vite still emits
 its chunk-size warning; build succeeds. Dictionary search exposes the first
 20 matches rather than infinite scroll. Auto-height deliberately renders up to
@@ -1622,11 +1623,76 @@ scrolling and auto-height, rather than compressing controls into a short viewpor
 The narrow-screen fallback and console were also inspected. The previous
 bundle-size warning remains; no production performance claim is made.
 
+### Product create and edit frontend
+
+Implemented routes: `/products/new` and `/products/:ean/edit`. The list exposes
+Add product and keyboard-accessible product-name links. Placeholder rows have
+no edit links. Navigation remembers the list URL, including filters, sorting
+and pagination; direct entry returns to `/products`. Return destinations are
+validated against the local products-list path.
+
+React Hook Form owns editable state, with stable field-array IDs for repeated
+values. TanStack Query owns reads, mutations and cache invalidation. The form
+uses effective definitions from the backend without reproducing inheritance.
+The API client shares GET/POST/PUT error handling. Writes send the complete
+target attribute set, omit empty placeholders and retain false and zero.
+Drafts may be incomplete but supplied values must be valid; activation requires
+all required attributes. The status never changes automatically.
+
+Category selection fetches new definitions before changing the form. Common
+attributes preserve current edits; populated attributes that would be removed
+are listed with their values in a confirmation dialog. Cancellation preserves
+the entire form. Confirmed removals are local until Save and are not restored
+when revisiting a category. Request sequence checks ignore late responses.
+Saving is blocked during pending or failed category reads.
+
+DictionaryValueEditor and useDictionarySearch are reusable independently of the
+list filter. Searches are debounced, cancellable and limited to 20 results.
+Saved product labels are used directly, without per-value reads. Inline creation
+selects the returned value and invalidates search caches. Duplicate values show
+a persistent conflict message. **Dictionary creation is an independent write:
+the value remains in the database even if product editing is cancelled.** No
+dictionary administration panel is included.
+
+Editing retains the original product version, including during automatic
+refetches. A PUT conflict preserves all edits and offers an explicit, confirmed
+reload. Creating an existing EAN reports a field error. Backend field errors
+are mapped through the actual submitted value indices; unknown errors remain
+visible at form level. Internal navigation and beforeunload protect unsaved
+changes. Successful saves update detail cache, invalidate product lists and
+return to the remembered URL. The application-level NotificationProvider queues
+MUI Snackbar/Alert messages across navigation; persistent form errors and
+confirmation dialogs remain separate.
+
+Decimal precision: JSON numeric tokens for product numberValue are read using
+the JSON.parse reviver source context and kept as strings, including values
+beyond JavaScript's safe integer/decimal precision. Validated decimal strings
+are serialized as JSON numbers without Number conversion. Inputs accept decimal
+and exponent notation; plus signs, leading zeros and a missing integer/fraction
+part are normalized without rounding. This requires a modern browser supporting
+JSON.parse source context. Older browsers fail explicitly on numeric product
+reads instead of silently rounding. No API or backend change was needed.
+
+Only the list uses the desktop viewport workspace. Editor pages retain natural
+document scrolling. The existing list layout, URL rules and debounce behavior
+are preserved.
+
+Verification: frontend format:check, typecheck, lint, test and build passed;
+76 tests include all 36 existing regressions plus transformation, precision,
+category-race and editor interaction tests. Browser smoke checks used the actual
+backend: new form, existing ACTIVE product, all four attribute types, saved
+dictionary labels, read-only EAN and scrolling to Save at 1440x1000 and an actual
+504x844 viewport. No horizontal document overflow occurred. A full reload showed
+no console errors. Browser checks did not write database records; mutation,
+conflict and inline-creation interactions use mocked HTTP in automated tests.
+The existing Vite chunk-size warning remains (about 1.24 MB minified, 379 KB gzip).
+Backend tests were not rerun because backend code and contracts were unchanged.
+
 ### Pending
 
-- [ ] Dynamic product form.
-- [ ] Dictionary management.
-- [ ] Category change data loss warning.
+- [x] Dynamic product form.
+- [x] Inline dictionary value creation and search.
+- [x] Category change data loss warning.
 - [ ] Frontend bulk operations.
 - [ ] Performance verification.
 - [ ] Full application Docker Compose setup.

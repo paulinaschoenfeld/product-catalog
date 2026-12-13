@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ProductListPage } from '../features/products/ProductListPage';
 import { Layout, NotFound } from './Layout';
+import { ProductEditorPage } from '../features/products/ProductEditorPage';
 
 export const router = createBrowserRouter([
     {
@@ -16,7 +17,8 @@ export const router = createBrowserRouter([
                 ),
             },
             { path: '/products', element: <ProductListPage /> },
-            // Future product create/edit pages belong beside this list route.
+            { path: '/products/new', element: <ProductEditorPage /> },
+            { path: '/products/:ean/edit', element: <ProductEditorPage /> },
             { path: '*', element: <NotFound /> },
         ],
     },

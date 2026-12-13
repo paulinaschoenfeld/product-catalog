@@ -1,18 +1,21 @@
 import { AppBar, Box, Container, Link, Stack, Toolbar, Typography } from '@mui/material';
-import { Link as RouterLink, Outlet } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { workspaceMedia } from '../shared/utils/workspaceLayout';
 
 export const Layout = () => {
+    const listWorkspace = useLocation().pathname === '/products';
     return (
         <Box
             sx={{
                 minHeight: '100dvh',
-                [workspaceMedia]: {
-                    height: '100dvh',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    overflow: 'hidden',
-                },
+                [workspaceMedia]: listWorkspace
+                    ? {
+                          height: '100dvh',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          overflow: 'hidden',
+                      }
+                    : {},
             }}
         >
             <AppBar
@@ -69,12 +72,14 @@ export const Layout = () => {
                 maxWidth="xl"
                 sx={{
                     py: { xs: 3, md: 5 },
-                    [workspaceMedia]: {
-                        flex: 1,
-                        minHeight: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                    },
+                    [workspaceMedia]: listWorkspace
+                        ? {
+                              flex: 1,
+                              minHeight: 0,
+                              display: 'flex',
+                              flexDirection: 'column',
+                          }
+                        : {},
                 }}
             >
                 <Outlet />

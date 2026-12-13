@@ -6,8 +6,10 @@ import { ProductFilters } from './components/ProductFilters';
 import { ProductTable } from './components/ProductTable';
 import { QueryError } from '../../shared/components/QueryError';
 import { workspaceMedia } from '../../shared/utils/workspaceLayout';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 export const ProductListPage = () => {
+    const location = useLocation();
     const list = useProductListParams();
     const { state, canonical } = list;
     const query = useQuery({
@@ -67,6 +69,14 @@ export const ProductListPage = () => {
                         Browse your catalog, check completeness and find the products you need.
                     </Typography>
                 </Box>
+                <Button
+                    component={RouterLink}
+                    to="/products/new"
+                    state={{ returnUrl: location.pathname + location.search }}
+                    variant="contained"
+                >
+                    Add product
+                </Button>
                 <Chip
                     label={countLabel}
                     variant="outlined"

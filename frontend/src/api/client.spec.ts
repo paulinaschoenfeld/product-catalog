@@ -1,9 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { get, ApiError } from './client';
+import { get, post, put, ApiError } from './client';
 import { fetchProducts } from '../features/products/api';
 import { defaults } from '../features/products/utils/listParams';
 import { fetchDictionaryValue, fetchDictionaryValues } from '../features/dictionaries/api';
 afterEach(() => vi.unstubAllGlobals());
+it.each([post, put])('shares JSON writes and ProblemDetail handling', async (write) => {
+    const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response('{"id":9}'))
+        .mockResolvedValueOnce(new Response('{"errors":{"name":"Invalid"}}', { status: 400 }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await write('/api/resource', { name: 'Example' })).toEqual({ id: 9 });
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+        body: '{"name":"Example"}',
+        headers: { 'Content-Type': 'application/json' },
+    });
+    await expect(write('/api/resource', {})).rejects.toMatchObject({
+        status: 400,
+        problem: { errors: { name: 'Invalid' } },
+    });
+});
 
 it('builds a parameterized product request and passes cancellation', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ content: [] })));

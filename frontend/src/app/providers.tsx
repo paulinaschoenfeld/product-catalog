@@ -3,6 +3,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import type { ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { theme } from './theme';
+import { NotificationProvider } from '../shared/components/NotificationProvider';
 
 const client = new QueryClient({
     defaultOptions: {
@@ -19,7 +20,7 @@ export const Providers = ({ children }: { children: ReactNode }) => {
         <QueryClientProvider client={client}>
             <ThemeProvider theme={theme}>
                 <CssBaseline />
-                {children}
+                <NotificationProvider>{children}</NotificationProvider>
             </ThemeProvider>
         </QueryClientProvider>
     );

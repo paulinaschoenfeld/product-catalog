@@ -6,6 +6,9 @@ import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
 import type { Page } from '../../../types/api';
 import type { ProductListItem } from '../../../types/product';
 import { productColumns } from './productColumns';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
+import { Link } from '@mui/material';
+import type { GridRenderCellParams } from '@mui/x-data-grid';
 
 interface ProductTableProps {
     data: Page<ProductListItem>;
@@ -44,6 +47,32 @@ export const ProductTable = ({
     loading,
     stale,
 }: ProductTableProps) => {
+    const location = useLocation();
+    const returnUrl = location.pathname + location.search;
+    const columns = useMemo(
+        () =>
+            productColumns.map((column) =>
+                column.field === 'name'
+                    ? {
+                          ...column,
+                          renderCell: ({ row, tabIndex }: GridRenderCellParams<ProductListItem>) =>
+                              stale ? (
+                                  <Typography variant="body2">{row.name}</Typography>
+                              ) : (
+                                  <Link
+                                      component={RouterLink}
+                                      to={'/products/' + encodeURIComponent(row.ean) + '/edit'}
+                                      state={{ returnUrl }}
+                                      tabIndex={tabIndex}
+                                  >
+                                      {row.name}
+                                  </Link>
+                              ),
+                      }
+                    : column,
+            ),
+        [stale, returnUrl],
+    );
     const viewportWorkspace = useMediaQuery(workspaceQuery);
     const pageSizes = useMemo(
         () => [...new Set([20, 50, 100, paginationModel.pageSize])].sort((a, b) => a - b),
@@ -83,7 +112,7 @@ export const ProductTable = ({
                     autoHeight={!viewportWorkspace}
                     aria-label="Products"
                     rows={data.content}
-                    columns={productColumns}
+                    columns={columns}
                     getRowId={getRowId}
                     rowCount={data.totalElements}
                     loading={loading}
