@@ -1,16 +1,27 @@
-import type { GridRowSelectionModel } from '@mui/x-data-grid';
-import { useMemo } from 'react';
-import { Paper, Stack, Typography, useMediaQuery } from '@mui/material';
-import { workspaceMedia, workspaceQuery } from '../../../shared/utils/workspaceLayout';
-import { DataGrid } from '@mui/x-data-grid';
-import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
+import {
+    Box,
+    Checkbox,
+    Chip,
+    Link,
+    LinearProgress,
+    Paper,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableRow,
+    TableSortLabel,
+    TablePagination,
+    Tooltip,
+    Typography,
+} from '@mui/material';
+import type { GridPaginationModel, GridSortModel, GridRowSelectionModel } from '@mui/x-data-grid';
 import type { Page } from '../../../types/api';
 import type { ProductListItem } from '../../../types/product';
-import { productColumns } from './productColumns';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
-import { Link } from '@mui/material';
-import type { GridRenderCellParams } from '@mui/x-data-grid';
-
+import { capitalizeFirst, formatDate } from '../../../shared/utils/presentation';
+import { stickyMedia } from '../../../shared/hooks/useStickyHeight';
+import { Completeness } from './Completeness';
 interface ProductTableProps {
     data: Page<ProductListItem>;
     paginationModel: GridPaginationModel;
@@ -24,24 +35,6 @@ interface ProductTableProps {
     selectionDisabled?: boolean;
     filteredSelection?: boolean;
 }
-
-const getRowId = (row: ProductListItem) => row.ean;
-
-const sortingOrder: ('asc' | 'desc')[] = ['asc', 'desc'];
-
-const NoRows = () => (
-    <Stack sx={{ alignItems: 'center', justifyContent: 'center', height: '100%', p: 3 }}>
-        <Typography variant="subtitle1">No products found</Typography>
-        <Typography
-            variant="body2"
-            color="text.secondary"
-        >
-            Try a broader search or clear the filters.
-        </Typography>
-    </Stack>
-);
-
-const slots = { noRowsOverlay: NoRows };
 
 export const ProductTable = ({
     data,
@@ -57,100 +50,241 @@ export const ProductTable = ({
     filteredSelection,
 }: ProductTableProps) => {
     const location = useLocation();
-    const returnUrl = location.pathname + location.search;
-    const columns = useMemo(
-        () =>
-            productColumns.map((column) =>
-                column.field === 'name'
-                    ? {
-                          ...column,
-                          renderCell: ({ row, tabIndex }: GridRenderCellParams<ProductListItem>) =>
-                              stale ? (
-                                  <Typography variant="body2">{row.name}</Typography>
-                              ) : (
-                                  <Link
-                                      component={RouterLink}
-                                      to={'/products/' + encodeURIComponent(row.ean) + '/edit'}
-                                      state={{ returnUrl }}
-                                      tabIndex={tabIndex}
-                                  >
-                                      {row.name}
-                                  </Link>
-                              ),
-                      }
-                    : column,
-            ),
-        [stale, returnUrl],
-    );
-    const viewportWorkspace = useMediaQuery(workspaceQuery);
-    const pageSizes = useMemo(
-        () => [...new Set([20, 50, 100, paginationModel.pageSize])].sort((a, b) => a - b),
-        [paginationModel.pageSize],
-    );
+    const selected = selectionModel?.ids ?? new Set<string>();
+    const all = data.content.length > 0 && data.content.every((p) => selected.has(p.ean));
+    const some = data.content.some((p) => selected.has(p.ean));
+    const toggle = (eans: string[], checked: boolean) => {
+        if (selectionDisabled || filteredSelection) return;
+        const ids = new Set(selected);
+        eans.forEach((ean) => (checked ? ids.add(ean) : ids.delete(ean)));
+        onSelectionChange?.({ type: 'include', ids });
+    };
+    const columns = [
+        ['name', 'Product name'],
+        ['ean', 'EAN'],
+        ['categoryPath', 'Category path'],
+        ['status', 'Status'],
+        ['completeness', 'Completeness'],
+        ['updatedAt', 'Last modified'],
+    ];
     return (
-        <Stack
-            spacing={1}
+        <Box
             data-product-table
-            sx={{ minWidth: 0, [workspaceMedia]: { flex: '1 1 0%', minHeight: 0 } }}
             aria-busy={loading}
+            sx={{ minWidth: 0 }}
         >
             {stale && (
-                <Typography
-                    role="status"
-                    variant="body2"
-                    color="text.secondary"
-                >
+                <Typography role="status">
                     Updating results. Previous rows are shown for reference.
                 </Typography>
             )}
+            {loading && <LinearProgress aria-label="Loading products" />}
             <Paper
                 variant="outlined"
-                sx={{
-                    width: '100%',
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    [workspaceMedia]: {
-                        flex: 1,
-                        minHeight: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                    },
-                }}
+                sx={{ overflowX: 'auto', [stickyMedia]: { overflow: 'visible' } }}
             >
-                <DataGrid
-                    autoHeight={!viewportWorkspace}
+                <Table
                     aria-label="Products"
-                    rows={data.content}
-                    columns={columns}
-                    getRowId={getRowId}
-                    rowCount={data.totalElements}
-                    loading={loading}
-                    paginationMode="server"
-                    sortingMode="server"
-                    paginationModel={paginationModel}
-                    pageSizeOptions={pageSizes}
-                    onPaginationModelChange={onPaginationChange}
-                    sortModel={sortModel}
-                    sortingOrder={sortingOrder}
-                    onSortModelChange={onSortChange}
-                    disableColumnFilter
-                    disableColumnMenu
-                    disableRowSelectionOnClick
-                    checkboxSelection
-                    disableRowSelectionExcludeModel
-                    keepNonExistentRowsSelected
-                    rowSelectionModel={selectionModel}
-                    onRowSelectionModelChange={onSelectionChange}
-                    isRowSelectable={() => !selectionDisabled}
-                    slotProps={{
-                        baseCheckbox: { disabled: selectionDisabled || filteredSelection },
-                        rowCheckbox: { disabled: selectionDisabled || filteredSelection },
+                    size="small"
+                    sx={{
+                        minWidth: 1100,
+                        tableLayout: 'fixed',
+                        borderCollapse: 'separate',
+                        '& th': {
+                            [stickyMedia]: {
+                                position: 'sticky',
+                                top: 'calc(var(--appbar-height, 64px) + var(--controls-height, 0px))',
+                                zIndex: 4,
+                            },
+                        },
+                        '& td': { height: 52 },
                     }}
-                    slots={slots}
-                    rowHeight={64}
-                    sx={{ '--DataGrid-overlayHeight': '144px' }}
-                />
+                >
+                    <colgroup>
+                        {[52, 240, 150, 240, 105, 145, 190].map((width, i) => (
+                            <col
+                                key={i}
+                                style={{ width }}
+                            />
+                        ))}
+                    </colgroup>
+                    <TableHead>
+                        <TableRow>
+                            <TableCell padding="checkbox">
+                                <Checkbox
+                                    checked={all}
+                                    indeterminate={some && !all}
+                                    disabled={
+                                        selectionDisabled ||
+                                        filteredSelection ||
+                                        !data.content.length
+                                    }
+                                    onChange={(_, checked) =>
+                                        toggle(
+                                            data.content.map((p) => p.ean),
+                                            checked,
+                                        )
+                                    }
+                                    slotProps={{ input: { 'aria-label': 'Select all rows' } }}
+                                />
+                            </TableCell>
+                            {columns.map(([field, label]) => (
+                                <TableCell
+                                    key={field}
+                                    onClick={
+                                        field === 'name' || field === 'updatedAt'
+                                            ? () =>
+                                                  onSortChange([
+                                                      {
+                                                          field,
+                                                          sort:
+                                                              sortModel[0]?.field === field &&
+                                                              sortModel[0].sort === 'asc'
+                                                                  ? 'desc'
+                                                                  : 'asc',
+                                                      },
+                                                  ])
+                                            : undefined
+                                    }
+                                >
+                                    {field === 'name' || field === 'updatedAt' ? (
+                                        <TableSortLabel
+                                            active={sortModel[0]?.field === field}
+                                            direction={
+                                                sortModel[0]?.field === field
+                                                    ? (sortModel[0].sort ?? 'asc')
+                                                    : 'asc'
+                                            }
+                                        >
+                                            {label}
+                                        </TableSortLabel>
+                                    ) : (
+                                        label
+                                    )}
+                                </TableCell>
+                            ))}
+                        </TableRow>
+                    </TableHead>
+                    <TableBody>
+                        {data.content.map((row) => {
+                            const path = row.categoryPath
+                                .map((c) => capitalizeFirst(c.name))
+                                .join(' / ');
+                            return (
+                                <TableRow
+                                    key={row.ean}
+                                    selected={selected.has(row.ean)}
+                                    hover
+                                >
+                                    <TableCell padding="checkbox">
+                                        <Checkbox
+                                            checked={selected.has(row.ean)}
+                                            disabled={selectionDisabled || filteredSelection}
+                                            onChange={(_, checked) => toggle([row.ean], checked)}
+                                            slotProps={{ input: { 'aria-label': 'Select row' } }}
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        {stale ? (
+                                            row.name
+                                        ) : (
+                                            <Link
+                                                component={RouterLink}
+                                                to={
+                                                    '/products/' +
+                                                    encodeURIComponent(row.ean) +
+                                                    '/edit'
+                                                }
+                                                state={{
+                                                    returnUrl: location.pathname + location.search,
+                                                }}
+                                            >
+                                                {row.name}
+                                            </Link>
+                                        )}
+                                    </TableCell>
+                                    <TableCell sx={{ fontFamily: 'monospace' }}>
+                                        {row.ean}
+                                    </TableCell>
+                                    <TableCell>
+                                        <Tooltip title={path}>
+                                            <Typography
+                                                tabIndex={0}
+                                                variant="body2"
+                                                noWrap
+                                            >
+                                                {path}
+                                            </Typography>
+                                        </Tooltip>
+                                    </TableCell>
+                                    <TableCell>
+                                        <Chip
+                                            size="small"
+                                            variant="outlined"
+                                            color={row.status === 'ACTIVE' ? 'success' : 'default'}
+                                            label={row.status === 'ACTIVE' ? 'Active' : 'Draft'}
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        <Completeness
+                                            populated={row.populatedRequiredAttributes}
+                                            required={row.requiredAttributes}
+                                        />
+                                    </TableCell>
+                                    <TableCell>{formatDate(row.updatedAt)}</TableCell>
+                                </TableRow>
+                            );
+                        })}
+                        {!data.content.length && (
+                            <TableRow>
+                                <TableCell colSpan={7}>
+                                    <Typography>No products found</Typography>
+                                    <Typography>
+                                        Try a broader search or clear the filters.
+                                    </Typography>
+                                </TableCell>
+                            </TableRow>
+                        )}
+                    </TableBody>
+                </Table>
             </Paper>
-        </Stack>
+            <TablePagination
+                slotProps={{
+                    toolbar: {
+                        sx: {
+                            flexWrap: { xs: 'wrap', sm: 'nowrap' },
+                            justifyContent: 'flex-end',
+                            columnGap: 1,
+                            py: { xs: 1, sm: 0 },
+                        },
+                    },
+                    spacer: { sx: { display: { xs: 'none', sm: 'block' } } },
+                    selectLabel: { sx: { m: 0 } },
+                    displayedRows: { sx: { m: 0 } },
+                }}
+                sx={{
+                    position: 'sticky',
+                    bottom: 0,
+                    zIndex: 6,
+                    bgcolor: 'background.paper',
+                    borderTop: 1,
+                    borderColor: 'divider',
+                    boxShadow: 2,
+                }}
+                component="div"
+                count={data.totalElements}
+                page={paginationModel.page}
+                rowsPerPage={paginationModel.pageSize}
+                rowsPerPageOptions={[...new Set([20, 50, 100, paginationModel.pageSize])].sort(
+                    (a, b) => a - b,
+                )}
+                onPageChange={(_, page) => onPaginationChange({ ...paginationModel, page })}
+                onRowsPerPageChange={(e) =>
+                    onPaginationChange({ page: 0, pageSize: Number(e.target.value) })
+                }
+                showFirstButton
+                showLastButton
+            />
+        </Box>
     );
 };

@@ -32,11 +32,13 @@ export const BulkUpdateDialog = ({
     ready,
     onClose,
     onComplete,
+    scopeChanged = false,
 }: {
     scope: BulkScope;
     ready: boolean;
     onClose: () => void;
     onComplete: () => void;
+    scopeChanged?: boolean;
 }) => {
     const editor = useBulkUpdate(scope, onComplete, ready);
     const { form, mutation } = editor;
@@ -222,7 +224,9 @@ export const BulkUpdateDialog = ({
                             )}
                             {!ready && (
                                 <Alert severity="warning">
-                                    Wait for current valid results before updating.
+                                    {scopeChanged
+                                        ? 'Selection criteria changed. Close and reopen Bulk update to review the current scope.'
+                                        : 'Wait for current valid results before updating.'}
                                 </Alert>
                             )}
                             {!form.formState.isValid && (

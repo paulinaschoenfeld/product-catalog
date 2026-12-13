@@ -53,7 +53,7 @@ it('keeps a single repeatable input clearable without a Remove action and descri
     expect(
         screen.queryByRole('button', { name: 'Remove Description value 1' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/You can save as Draft/)).toBeInTheDocument();
+    expect(screen.getByText(/Draft allows missing required attributes/)).toBeInTheDocument();
     const input = screen.getByRole('textbox', { name: 'Description *' });
     fireEvent.change(input, { target: { value: 'Text' } });
     await waitFor(() =>
@@ -171,9 +171,13 @@ it('lists all missing activation attributes and updates completeness after false
     );
     await fillNew();
     await choose('Status', 'Active');
-    await screen.findByText(
-        'Required attributes needing attention: Description, Amount, Refurbished, Brand.',
-    );
+    await screen.findByText('Required attributes needing attention: 4.');
+    const requiredList = screen.getByRole('list', {
+        name: 'Required attributes needing attention',
+    });
+    expect(within(requiredList).getAllByRole('listitem')).toHaveLength(4);
+    fireEvent.click(within(requiredList).getByRole('button', { name: /Amount: Missing value/ }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Amount *' })).toHaveFocus());
     for (const name of ['Description', 'Amount', 'Refurbished', 'Brand'])
         expect(
             screen.getByRole('button', { name: new RegExp(name + ' \\(value 1\\)') }),
@@ -389,6 +393,16 @@ it('preserves local edits when a background read fails', async () => {
     expect(screen.getByRole('button', { name: 'Save product' })).toBeInTheDocument();
 });
 const choose = async (label: string, option: string) => {
+    const boolean = screen.queryByRole('switch', { name: label });
+    if (boolean) {
+        if (option === 'No' && !boolean.hasAttribute('checked')) {
+            const setNo = screen.queryByRole('button', { name: 'Set No' });
+            if (setNo) fireEvent.click(setNo);
+            else if ((boolean as HTMLInputElement).checked) fireEvent.click(boolean);
+        } else if (option === 'Yes' && !(boolean as HTMLInputElement).checked)
+            fireEvent.click(boolean);
+        return;
+    }
     fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
     fireEvent.click(await screen.findByRole('option', { name: option }));
 };

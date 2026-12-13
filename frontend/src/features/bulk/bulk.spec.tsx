@@ -30,6 +30,8 @@ const setup = (scope?: BulkScope, write: () => Promise<Response> = async () => j
             return json([{ id: 1, name: 'Books', children: [] }]);
         if (url.pathname === '/api/attributes')
             return json(url.searchParams.has('type') ? [definitions[3]] : definitions);
+        if (/\/values\/\d+$/.test(url.pathname))
+            return json({ id: 1, dictionaryId: 1, value: 'Red' });
         if (url.pathname.includes('/values'))
             return json({
                 content: [{ id: 1, dictionaryId: 1, value: 'Red' }],
@@ -104,6 +106,16 @@ const explicit: BulkScope = {
     summary: 'Two selected products',
 };
 const choose = async (label: string, option: string) => {
+    const boolean = screen.queryByRole('switch', { name: label });
+    if (boolean) {
+        if (option === 'No' && !boolean.hasAttribute('checked')) {
+            const setNo = screen.queryByRole('button', { name: 'Set No' });
+            if (setNo) fireEvent.click(setNo);
+            else if ((boolean as HTMLInputElement).checked) fireEvent.click(boolean);
+        } else if (option === 'Yes' && !(boolean as HTMLInputElement).checked)
+            fireEvent.click(boolean);
+        return;
+    }
     fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
     fireEvent.click(await screen.findByRole('option', { name: option }));
 };
@@ -378,7 +390,7 @@ it('maps indexed 400 errors to submitted values and lets corrections remove the 
 });
 
 it('reports an unknown network outcome, invalidates caches and never retries automatically', async () => {
-    const { writes, invalidate } = setup(explicit, async () => {
+    const { writes, invalidate, completed } = setup(explicit, async () => {
         throw new TypeError('Network failed');
     });
     await attribute('Amount — NUMBER | Single value');
@@ -391,6 +403,60 @@ it('reports an unknown network outcome, invalidates caches and never retries aut
     expect(writes()).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Update products' })).toBeDisabled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['product'] });
+    expect(completed).toHaveBeenCalledOnce();
+});
+
+it('blocks a captured scope after browser navigation changes the filter', async () => {
+    const { router } = setup();
+    await screen.findByText('Product 1');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk update' }));
+    await attribute('Flag — BOOLEAN | Single value');
+    fireEvent.click(screen.getByRole('button', { name: 'Set No' }));
+    confirm();
+    await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Update products' })).toBeEnabled(),
+    );
+    await act(async () => {
+        await router.navigate('/products?status=ACTIVE');
+    });
+    await screen.findByText(
+        'Selection criteria changed. Close and reopen Bulk update to review the current scope.',
+    );
+    expect(screen.getByRole('button', { name: 'Update products' })).toBeDisabled();
+});
+
+it('requires a boolean value again after clearing false in bulk', async () => {
+    setup(explicit);
+    await attribute('Flag — BOOLEAN | Single value');
+    fireEvent.click(screen.getByRole('button', { name: 'Set No' }));
+    confirm();
+    await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Update products' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+    expect(screen.getByText('Not set')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update products' })).toBeDisabled();
+});
+
+it('captures readable category, status, attribute and dictionary names', async () => {
+    setup();
+    await screen.findByText('Product 1');
+    await choose('Category', 'Books');
+    await choose('Status', 'Active');
+    await choose('Dictionary attribute', 'Colour');
+    await choose('Dictionary value', 'Red');
+    await waitFor(() =>
+        expect(
+            screen.getByRole('button', { name: 'Select all 6 matching products' }),
+        ).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Select all 6 matching products' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk update' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+        await within(dialog).findByText('Category: Books; Status: Active; Colour: Red'),
+    ).toBeInTheDocument();
 });
 
 it('blocks selection and bulk opening on placeholder rows during pagination', async () => {

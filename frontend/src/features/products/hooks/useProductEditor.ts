@@ -52,6 +52,18 @@ export const useProductEditor = (
         definitions: EffectiveAttribute[];
     } | null>(null);
     const requestId = useRef(0);
+    const mappedFailure = useRef(false);
+    useEffect(() => {
+        if (
+            mappedFailure.current &&
+            !conflict &&
+            !form.formState.isValidating &&
+            serverIssues.current.length === 0
+        ) {
+            setError('');
+            mappedFailure.current = false;
+        }
+    }, [values, conflict, form.formState.isValidating]);
     const saving = useRef(false);
     const mutation = useMutation({
         mutationFn: async (model: ProductFormModel) => {
@@ -134,6 +146,10 @@ export const useProductEditor = (
                         });
                     } else unknown.push(`${key}: ${message}`);
                 });
+            mappedFailure.current =
+                unknown.length === 0 &&
+                serverIssues.current.length > 0 &&
+                !(e instanceof ApiError && e.status === 409 && product);
             setError(
                 [e instanceof Error ? e.message : 'Failed to save product.', ...unknown].join(' '),
             );

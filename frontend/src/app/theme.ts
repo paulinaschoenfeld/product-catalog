@@ -1,5 +1,4 @@
 import { createTheme } from '@mui/material/styles';
-import type {} from '@mui/x-data-grid/themeAugmentation';
 
 const colours = {
     primary: '#4055b5',
@@ -30,18 +29,8 @@ export const theme = createTheme({
         MuiPaper: {
             styleOverrides: { outlined: { borderColor: colours.border, backgroundImage: 'none' } },
         },
-        MuiDataGrid: {
-            styleOverrides: {
-                root: {
-                    border: 0,
-                    '--DataGrid-containerBackground': colours.gridHeader,
-                    '& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader, & .MuiDataGrid-columnHeaders .MuiDataGrid-filler, & .MuiDataGrid-scrollbarFiller--header':
-                        {
-                            backgroundColor: colours.gridHeader,
-                        },
-                },
-                cell: { display: 'flex', alignItems: 'center' },
-            },
+        MuiTableCell: {
+            styleOverrides: { head: { backgroundColor: colours.gridHeader, fontWeight: 600 } },
         },
     },
 });

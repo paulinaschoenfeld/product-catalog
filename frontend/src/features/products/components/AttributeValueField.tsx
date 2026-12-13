@@ -1,5 +1,6 @@
+import { BooleanValueEditor } from './BooleanValueEditor';
 import { Controller, useFormContext } from 'react-hook-form';
-import { MenuItem, TextField } from '@mui/material';
+import { TextField } from '@mui/material';
 import type { ProductFormModel } from '../types/form';
 import type { EffectiveAttribute } from '../../../types/attribute';
 import { DictionaryValueEditor } from '../../dictionaries/components/DictionaryValueEditor';
@@ -51,24 +52,14 @@ export const AttributeValueField = ({
                         )}
                     />
                 ) : definition.type === 'BOOLEAN' ? (
-                    <TextField
+                    <BooleanValueEditor
                         {...field}
                         inputRef={ref}
                         id={id}
+                        labelId={labelId}
                         disabled={disabled}
-                        select
-                        error={!!error}
-                        helperText={error}
-                        slotProps={{
-                            select: { labelId },
-                            htmlInput: { 'aria-labelledby': labelId },
-                        }}
-                        fullWidth
-                    >
-                        <MenuItem value="">Not set</MenuItem>
-                        <MenuItem value="true">Yes</MenuItem>
-                        <MenuItem value="false">No</MenuItem>
-                    </TextField>
+                        error={error}
+                    />
                 ) : (
                     <TextField
                         {...field}

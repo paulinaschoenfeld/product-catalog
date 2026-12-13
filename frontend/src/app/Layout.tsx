@@ -1,24 +1,13 @@
 import { AppBar, Box, Container, Link, Stack, Toolbar, Typography } from '@mui/material';
-import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
-import { workspaceMedia } from '../shared/utils/workspaceLayout';
+import { Link as RouterLink, Outlet } from 'react-router-dom';
+import { useStickyHeight } from '../shared/hooks/useStickyHeight';
 
 export const Layout = () => {
-    const listWorkspace = useLocation().pathname === '/products';
+    const barRef = useStickyHeight('--appbar-height');
     return (
-        <Box
-            sx={{
-                minHeight: '100dvh',
-                [workspaceMedia]: listWorkspace
-                    ? {
-                          height: '100dvh',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          overflow: 'hidden',
-                      }
-                    : {},
-            }}
-        >
+        <Box sx={{ minHeight: '100dvh' }}>
             <AppBar
+                ref={barRef}
                 position="sticky"
                 elevation={0}
                 sx={{ flexShrink: 0 }}
@@ -71,15 +60,7 @@ export const Layout = () => {
                 component="main"
                 maxWidth="xl"
                 sx={{
-                    py: { xs: 3, md: 5 },
-                    [workspaceMedia]: listWorkspace
-                        ? {
-                              flex: 1,
-                              minHeight: 0,
-                              display: 'flex',
-                              flexDirection: 'column',
-                          }
-                        : {},
+                    py: { xs: 2, md: 3 },
                 }}
             >
                 <Outlet />

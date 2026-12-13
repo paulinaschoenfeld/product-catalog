@@ -67,6 +67,46 @@ afterEach(() => {
     vi.mocked(fetchProducts).mockReset();
 });
 
+it('provides first and last page actions and disables boundary navigation', async () => {
+    renderList();
+    await screen.findByText('Product 1');
+    expect(screen.getByRole('button', { name: 'Go to first page' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to last page' }));
+    await screen.findByText('Product 101');
+    expect(screen.getByRole('button', { name: 'Go to last page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to first page' }));
+    await screen.findByText('Product 1');
+});
+
+it('collapses filters without losing pending search, URL or selection and persists preference', async () => {
+    renderList();
+    await screen.findByText('Product 1');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    const search = screen.getByRole('textbox', { name: 'Search products' });
+    fireEvent.change(search, { target: { value: 'Book' } });
+    const filters = screen.getByRole('button', { name: /Filters$/ });
+    fireEvent.click(filters);
+    expect(filters).toHaveAttribute('aria-expanded', 'false');
+    expect(localStorage.getItem('catalog.filtersExpanded')).toBe('false');
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('search=Book'));
+    fireEvent.click(filters);
+    expect(search).toHaveValue('Book');
+    expect(screen.getByText('1 active filter')).toBeInTheDocument();
+});
+
+it('restores collapsed preference and counts dictionary pairs as one filter', async () => {
+    localStorage.setItem('catalog.filtersExpanded', 'false');
+    renderList('/products?search=Book&status=DRAFT&attributeCode=colour&dictionaryValueId=1');
+    await screen.findByText('Product 1');
+    expect(screen.getByRole('button', { name: /Filters$/ })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+    );
+    expect(screen.getByText('3 active filters')).toBeInTheDocument();
+});
+
 it('keeps pages 2 and 3 after real Data Grid pagination events and refetches', async () => {
     renderList();
     await screen.findByText('Product 1');

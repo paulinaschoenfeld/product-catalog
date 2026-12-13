@@ -13,6 +13,7 @@ export type Selection =
 export interface BulkScope {
     selection: Selection;
     summary: string;
+    filterKey?: string;
 }
 export type BulkUpdateRequest = (
     | { mode: 'EXPLICIT'; eans: string[]; filter?: never }

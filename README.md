@@ -1864,3 +1864,113 @@ while files were being edited and were absent after reload. Failure injection,
 all-catalog confirmation and the other result reasons were covered by automated
 mocked-HTTP tests, not destructive browser scenarios. No full-catalog write or
 performance measurement was performed; backend code/contracts were unchanged.
+
+### Final frontend layout and usability
+
+This iteration supersedes the earlier viewport workspace. During iterative work
+with AI, the fixed-height desktop alternative passed automated tests but manual
+use showed that it compressed the product table into an inconvenient internal
+scroll area. The final implementation restores document scrolling at every size.
+MUI Table replaces Data Grid: the installed Community grid supports autoHeight,
+but no supported document-sticky header mechanism. With at most 100 rows per page,
+native table rendering is sufficient and avoids internal-selector workarounds,
+duplicated headers and synchronized vertical scrollbars. Server pagination, URL
+state, sorting, selection, editing links and every existing column remain.
+
+The table has natural height, compact rows, themed headers and focusable category
+path tooltips. AppBar stays sticky everywhere. At widths of at least 1200px and
+heights of at least 600px, the combined filters/results toolbar and column cells
+also stick below it. ResizeObserver measures AppBar and controls rather than
+assuming a fixed filter height; collapse, warnings and action wrapping update
+the header offset. On narrower or shorter screens only AppBar stays sticky,
+preserving space for data. Horizontal scrolling is confined to the table on
+narrow screens; its column headers remain aligned in the same native table.
+
+Five filter fields share one desktop row with unequal widths. The Filters button
+exposes aria-expanded and persists expansion in localStorage. Collapse keeps
+inputs mounted, preserving transient search/debounce and active validation.
+The active count includes search, category, status and a complete dictionary
+attribute/value pair; sorting, pagination and an unfinished pair do not count.
+Invalid criteria remain visible as warnings with a way to expand and correct.
+Pagination adds first/last actions using MUI TablePagination and the existing URL
+model. Explicit and filtered selection retain their previous semantics.
+
+The shared BOOLEAN editor uses a switch with an explicit Not set/Yes/No label.
+From unset, the switch selects Yes and Set No explicitly selects false. One click
+toggles true/false; Clear value returns to unset. No default false is introduced.
+The product and bulk forms retain their shared validation and lossless payloads.
+Draft guidance now distinguishes allowed missing required attributes from invalid
+supplied data. Resolved mapped backend errors clear their stale general message;
+unmapped errors and version conflicts remain persistent.
+
+Bulk summaries capture readable category paths, attribute/value names, status
+and search using Query caches and a single selected dictionary-value lookup.
+No complete dictionary is downloaded. A changed filter invalidates the open
+dialog and requires reopening it; it never replaces the captured scope silently.
+Unknown write outcomes now also clear selection while retaining the warning
+and invalidating product caches. The empty root package-lock.json was an npm
+artifact with no root package.json; frontend/package-lock.json remains authoritative.
+
+Verification: 121 frontend tests pass, preserving the previous 114 scenarios
+with updated table/switch interactions. New coverage checks first/last boundary
+navigation, collapse with pending debounce and selection, storage preference,
+actual filter counts, all BOOLEAN states, clearing a bulk BOOLEAN, readable
+captured summaries and stale-scope blocking. The unknown-outcome regression now
+also checks selection cleanup. format:check, typecheck, lint, test, build and
+git diff --check pass. The existing bundle-size warning remains; no bundle
+optimization was performed.
+
+Browser verification used the isolated bulk_review PostgreSQL 17 database and
+ports 8083/5176. An additional 121 small DRAFT fixtures were inserted only there;
+the generator and developer database were unchanged. At 1920x1080 and 1440x900,
+after scrolling the document by 1200px, AppBar remained at top 0, the results
+toolbar ended at approximately 255px and column cells started at 263px. Collapsing
+filters moved the column cells to approximately 187px without overlap. At
+1280x720 and 390x844 only AppBar remained sticky as intended. All four viewport
+measurements found zero internal vertical scroll containers and document width
+equal to viewport width. Pages of 20, 50 and 100 rows rendered at natural height;
+one-product and empty-result tables did not stretch. Last-page navigation showed
+101-125 of 125 with Next/Last disabled. Dropdowns and the bulk dialog opened during
+the browser checks. BOOLEAN was inspected in create/edit/bulk; an edit saved
+false and a GET confirmed booleanValue=false in the isolated database. Console
+checks found no errors. Automated tests cover injected failures and scope changes;
+no large-scale write or performance claim is part of this verification.
+
+#### Final visual follow-up
+
+The earlier 800px sticky-height threshold unnecessarily disabled filters and
+column headers on 1280x720 desktops. The threshold is now 600px (width remains
+1200px); mobile and very short viewports still keep only AppBar sticky. The
+filters and results toolbar have a theme spacing of 2 (16px) between them.
+That spacing belongs to the measured controls container, so sticky offsets
+continue to track expansion, wrapping and validation messages.
+
+The BOOLEAN row uses flex alignment with gap rather than Stack child margins,
+centering the switch, current value and Set No/Clear value action together.
+The three values and validation are unchanged. Required attributes needing
+attention now show a count followed by a semantic vertical list of clickable
+field links, without repeating attribute names in the introductory text.
+
+TablePagination remains in normal document flow with sticky bottom: 0, an
+opaque themed background and separation from rows. It is available while
+browsing a long table and stops at the table container boundary. Its normal
+layout space allows the last row to scroll completely above it. At mobile
+widths its controls wrap into two rows, retaining the size selector, range and
+all four navigation buttons without clipping. No table architecture or document
+scroll ownership changed.
+
+Follow-up verification used the same isolated bulk_review database, adding only
+an empty Visual review category with required definitions for form inspection.
+No developer data, backend or generator changed. Browser checks covered expanded
+and collapsed filters with 20, 50 and 100 rows at 1280x720, plus 1920x1080,
+1440x900 and 390x844. At 1280x720 after scrolling, the header starts at about
+279px expanded and 203px collapsed, and the 53px footer ends at viewport bottom
+720px. At document end the last row ends about 1px above the footer. At 390x844
+the wrapped footer is about 86px high and the last row also clears it at document
+end; document width remains 390px. There are no internal vertical scroll
+containers. Browser geometry confirmed equal vertical centers of the switch,
+value text and action in unset/No states on desktop and mobile, and vertical
+required-list items. Console checks found no errors. All 121 frontend tests,
+format:check, typecheck, lint, build and git diff --check pass; the required-list
+regression now checks its count, list items and navigation to a field. The
+existing Vite bundle-size warning remains.

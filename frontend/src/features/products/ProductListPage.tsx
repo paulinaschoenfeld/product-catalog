@@ -8,10 +8,11 @@ import { useProductListParams } from './hooks/useProductListParams';
 import { ProductFilters } from './components/ProductFilters';
 import { ProductTable } from './components/ProductTable';
 import { QueryError } from '../../shared/components/QueryError';
-import { workspaceMedia } from '../../shared/utils/workspaceLayout';
+import { useStickyHeight, stickyMedia } from '../../shared/hooks/useStickyHeight';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 export const ProductListPage = () => {
+    const controlsRef = useStickyHeight('--controls-height');
     const [filtersValid, setFiltersValid] = useState(true);
     const location = useLocation();
     const list = useProductListParams();
@@ -45,15 +46,8 @@ export const ProductListPage = () => {
             : 'Product directory';
     return (
         <Stack
-            spacing={3}
-            sx={{
-                minWidth: 0,
-                [workspaceMedia]: {
-                    flex: 1,
-                    minHeight: 0,
-                    '& > :not([data-product-table])': { flexShrink: 0 },
-                },
-            }}
+            spacing={1.5}
+            sx={{ minWidth: 0 }}
         >
             <Stack
                 direction="row"
@@ -94,14 +88,35 @@ export const ProductListPage = () => {
                     Add product
                 </Button>
             </Stack>
-            <ProductFilters
-                state={state}
-                change={list.change}
-                clear={list.clear}
-                commitSearch={list.commitSearch}
-                navigationKey={list.navigationKey}
-                onValidityChange={setFiltersValid}
-            />
+            <Box
+                ref={controlsRef}
+                sx={{
+                    bgcolor: 'background.default',
+                    py: 1,
+                    [stickyMedia]: {
+                        position: 'sticky',
+                        top: 'var(--appbar-height, 64px)',
+                        zIndex: 5,
+                    },
+                }}
+            >
+                <ProductFilters
+                    state={state}
+                    change={list.change}
+                    clear={list.clear}
+                    commitSearch={list.commitSearch}
+                    navigationKey={list.navigationKey}
+                    onValidityChange={setFiltersValid}
+                />
+                <Box sx={{ mt: 2 }}>
+                    <BulkToolbar
+                        selection={selection}
+                        ready={ready}
+                        total={ready ? (query.data?.totalElements ?? 0) : 0}
+                        countLabel={countLabel}
+                    />
+                </Box>
+            </Box>
             {query.error && (
                 <QueryError
                     error={query.error}
@@ -137,12 +152,6 @@ export const ProductListPage = () => {
                     </Stack>
                 </Paper>
             )}
-            <BulkToolbar
-                selection={selection}
-                ready={ready}
-                total={ready ? (query.data?.totalElements ?? 0) : 0}
-                countLabel={countLabel}
-            />
             {!query.error && query.data && !outsidePage && (
                 <ProductTable
                     data={query.data}

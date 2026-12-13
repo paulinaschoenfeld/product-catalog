@@ -94,7 +94,10 @@ export const useBulkUpdate = (scope: BulkScope, onComplete: () => void, ready: b
                     });
                     await form.trigger();
                 }
-                if (uncertain) await refresh();
+                if (uncertain) {
+                    onComplete();
+                    await refresh();
+                }
             } finally {
                 locked.current = false;
             }

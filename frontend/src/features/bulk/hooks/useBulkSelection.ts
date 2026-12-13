@@ -19,6 +19,7 @@ export const useBulkSelection = (params: ListParams, visibleEans: string[], read
         [selection, visibleEans],
     );
     return {
+        filterKey,
         selection,
         count: selectionCount(selection),
         gridModel,

@@ -73,17 +73,3 @@ export const resultSeverity = (result: BulkUpdateResponse) =>
         : result.skipped || result.failed
           ? 'warning'
           : 'success';
-
-export const filterSummary = (filter: ProductFilter) =>
-    [
-        filter.search ? 'Search: ' + filter.search : '',
-        filter.categoryId !== undefined
-            ? 'Category #' + filter.categoryId + ' (including descendants)'
-            : '',
-        filter.status ? 'Status: ' + filter.status : '',
-        filter.attributeCode
-            ? 'Dictionary filter: ' + filter.attributeCode + ', value #' + filter.dictionaryValueId
-            : '',
-    ]
-        .filter(Boolean)
-        .join('; ') || 'No active filters - entire catalog.';

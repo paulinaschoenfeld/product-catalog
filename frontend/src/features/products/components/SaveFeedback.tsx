@@ -1,6 +1,6 @@
 import { capitalizeFirst } from '../../../shared/utils/presentation';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Alert, Button, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, Paper, Stack, Typography } from '@mui/material';
 import type { ProductFormModel } from '../types/form';
 import { formIssues, showFieldError } from '../utils/validation';
 import { formCompleteness, hasValue, missingRequired } from '../utils/form';
@@ -73,30 +73,54 @@ export const SaveFeedback = ({
                 )}
                 {required.length > 0 && (
                     <Alert severity={model.status === 'ACTIVE' ? 'warning' : 'info'}>
-                        Required attributes needing attention:{' '}
-                        {required.map((a) => capitalizeFirst(a.definition.name)).join(', ')}.
-                        {model.status === 'DRAFT' && (
-                            <Typography>
-                                You can save as Draft. Complete these attributes before activation.
+                        <Stack
+                            spacing={1}
+                            useFlexGap
+                        >
+                            <Typography variant="body2">
+                                Required attributes needing attention: {required.length}.
                             </Typography>
-                        )}
-                        {required.map((a) => (
-                            <Button
-                                key={a.definition.code}
-                                onClick={() =>
-                                    focus(
-                                        `attributes.${model.attributes.indexOf(a)}.values.0.value`,
-                                    )
-                                }
+                            {model.status === 'DRAFT' && (
+                                <Typography>
+                                    Draft allows missing required attributes. Correct any invalid
+                                    supplied values and general information before saving. Complete
+                                    required attributes before activation.
+                                </Typography>
+                            )}
+                            <Stack
+                                component="ul"
+                                aria-label="Required attributes needing attention"
+                                spacing={0.5}
+                                sx={{ listStyle: 'none', p: 0, m: 0 }}
                             >
-                                {capitalizeFirst(a.definition.name)}:{' '}
-                                {!a.values.some(hasValue)
-                                    ? 'Missing value'
-                                    : a.definition.type === 'NUMBER'
-                                      ? 'Invalid number'
-                                      : 'Invalid value'}
-                            </Button>
-                        ))}
+                                {required.map((a) => (
+                                    <Box
+                                        component="li"
+                                        key={a.definition.code}
+                                    >
+                                        <Link
+                                            component="button"
+                                            type="button"
+                                            variant="body2"
+                                            underline="hover"
+                                            sx={{ display: 'block', p: 0, textAlign: 'left' }}
+                                            onClick={() =>
+                                                focus(
+                                                    `attributes.${model.attributes.indexOf(a)}.values.0.value`,
+                                                )
+                                            }
+                                        >
+                                            {capitalizeFirst(a.definition.name)}:{' '}
+                                            {!a.values.some(hasValue)
+                                                ? 'Missing value'
+                                                : a.definition.type === 'NUMBER'
+                                                  ? 'Invalid number'
+                                                  : 'Invalid value'}
+                                        </Link>
+                                    </Box>
+                                ))}
+                            </Stack>
+                        </Stack>
                     </Alert>
                 )}
                 {conflict && (
