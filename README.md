@@ -820,6 +820,10 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Verify database migration in Testcontainers.
 - [x] JPA entity mappings.
 - [x] Repository implementation.
+- [x] Category tree API and reusable path/descendant lookup.
+- [x] Effective attribute inheritance with required flag aggregation.
+- [x] Dictionary value search/create API with concurrent duplicate protection.
+- [x] Shared REST ProblemDetail handling and category/dictionary integration tests.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -831,13 +835,48 @@ Product exposes an explicit timestamp update method for future transactional
 services to call when attribute values change. It advances the timestamp by at
 least one microsecond, matching PostgreSQL timestamp precision and ensuring that
 the parent becomes dirty. JPA manages the version; it has no public setter.
-Client version comparison, conflict handling, dictionary input normalization,
+Client version comparison, product conflict handling,
 aggregate validation, and automatic coordination of attribute changes with the
 parent product remain part of the service implementation.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The persistence implementation was verified with 5 passing
-backend tests (4 mapping tests and the existing application context test).
+Desktop running. The current backend was verified with 14 passing tests:
+9 category/dictionary tests, 4 mapping tests, and the application context test.
+
+### Category and dictionary API
+
+| Method and path | Contract |
+|---|---|
+| GET `/api/categories` | Root array of `{id, name, children}`; siblings ordered by database name order, then ID. |
+| GET `/api/categories/{id}/attributes` | Array of `{code, name, type, required, multiValued, dictionaryId}`, ordered by code. |
+| GET `/api/dictionaries/{id}/values?search=&page=0&size=20` | `{content, page, size, totalElements, totalPages}`; content entries contain `id, dictionaryId, value`. |
+| POST `/api/dictionaries/{id}/values` | Body `{"value":"Example"}`; returns the created entry with HTTP 201. |
+
+Dictionary search is case-insensitive substring matching with literal LIKE
+metacharacters. Pages are zero-based; size must be 1–100 (larger sizes return
+400). Results are ordered by PostgreSQL `lower(value)`, then ID. SQL pagination
+limits fetched rows; no whole dictionary is loaded.
+
+Dictionary trimming and uniqueness use PostgreSQL's whitespace and case rules,
+matching the V1 expression index exactly while preserving display casing.
+An INSERT with a conflict target matching that index resolves concurrent
+duplicates as HTTP 409 without masking other integrity violations. No schema
+change was needed.
+
+Category reads load a flat hierarchy once per service operation. Iterative
+traversal builds the tree, ancestor path, and descendants without per-node
+queries. `CategoryService.getPath` returns root-to-category ID/name elements;
+`getDescendantIds` excludes the category itself and returns deterministic
+breadth-first order. Effective attributes use the ancestor IDs and SQL
+`bool_or(required)`, returning each definition once. Multi-query reads use
+repeatable-read transactions; no category snapshot is cached.
+
+Missing resources return 404, invalid input 400, and duplicate values or invalid
+cyclic category data 409, using ProblemDetail responses. Category/attribute
+administration, product services, bulk operations, and frontend remain pending.
+Read services do not impose a hierarchy depth limit; deeply nested JSON responses
+remain subject to the HTTP serializer's nesting limits. Large-data substring
+search performance has not yet been measured.
 
 ### Pending
 
