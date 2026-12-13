@@ -49,6 +49,13 @@ public class Product {
         markUpdated(Instant.now());
     }
 
+    public void revise(String name, Category category, ProductStatus status) {
+        this.name = name;
+        this.category = category;
+        this.status = status;
+        markUpdated(Instant.now());
+    }
+
     /**
      * Services must call this for attribute-only changes in the same transaction.
      * PostgreSQL stores microseconds; advance at least one microsecond to ensure a dirty parent.

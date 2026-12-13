@@ -824,6 +824,10 @@ This section will be updated throughout implementation to describe where AI assi
 - [x] Effective attribute inheritance with required flag aggregation.
 - [x] Dictionary value search/create API with concurrent duplicate protection.
 - [x] Shared REST ProblemDetail handling and category/dictionary integration tests.
+- [x] Product creation, detail and full-state update API.
+- [x] Reusable product validation and dynamic completeness.
+- [x] Individual product optimistic locking, including attribute-only changes.
+- [x] Product validation, rollback and concurrent update/create integration tests.
 
 The persistence layer maps all seven domain tables using unidirectional lazy
 to-one relationships. Integration tests use PostgreSQL 17 through the existing
@@ -831,17 +835,17 @@ Testcontainers configuration, apply Flyway V1, and validate the schema with
 Hibernate. They cover round trips after flush/clear, composite category attribute
 identity, all attribute value types, multiple values, and product version updates.
 
-Product exposes an explicit timestamp update method for future transactional
+Product exposes an explicit timestamp update method for transactional
 services to call when attribute values change. It advances the timestamp by at
 least one microsecond, matching PostgreSQL timestamp precision and ensuring that
 the parent becomes dirty. JPA manages the version; it has no public setter.
-Client version comparison, product conflict handling,
-aggregate validation, and automatic coordination of attribute changes with the
-parent product remain part of the service implementation.
+ProductService compares the client version, validates the aggregate and
+coordinates attribute changes with the parent in one transaction.
 
 Verification on Windows: run `.\mvnw.cmd test` from `backend/` with Docker
-Desktop running. The current backend was verified with 14 passing tests:
-9 category/dictionary tests, 4 mapping tests, and the application context test.
+Desktop running. The complete backend suite passed: 25 tests, zero failures,
+errors or skipped tests (11 product API/service tests, 9 category/dictionary
+tests, 4 mapping tests and the application context test).
 
 ### Category and dictionary API
 
@@ -873,16 +877,146 @@ repeatable-read transactions; no category snapshot is cached.
 
 Missing resources return 404, invalid input 400, and duplicate values or invalid
 cyclic category data 409, using ProblemDetail responses. Category/attribute
-administration, product services, bulk operations, and frontend remain pending.
+administration, bulk operations, and frontend remain pending.
 Read services do not impose a hierarchy depth limit; deeply nested JSON responses
 remain subject to the HTTP serializer's nesting limits. Large-data substring
 search performance has not yet been measured.
 
+### Product API
+
+- POST `/api/products` returns 201, a Location header and product details.
+- GET `/api/products/{ean}` returns 200 with product details.
+- PUT `/api/products/{ean}` returns 200 with details and the flushed version.
+
+EAN is immutable and supplied only on creation (1–13 ASCII digits, preserving
+leading zeros; no checksum validation). PUT contains the expected version and
+the entire target state. The attribute list is mandatory, including when empty.
+Each entry represents one value. Multi-valued attributes repeat the code.
+Exactly one of `textValue`, `numberValue`, `booleanValue` and
+`dictionaryValueId` must be non-null; unused fields can be omitted or null.
+Dictionary response entries include `dictionaryValueLabel` for selected values.
+Values are ordered by code and row ID. Row IDs are internal and may change on PUT.
+
+Example creation request (category 7 inherits required TEXT attribute `title`
+from category 1):
+
+```json
+{
+  "ean": "0001234567890",
+  "name": "Example book",
+  "categoryId": 7,
+  "status": "DRAFT",
+  "attributes": []
+}
+```
+
+Example POST response (201; Location: /api/products/0001234567890):
+
+```json
+{
+  "ean": "0001234567890",
+  "name": "Example book",
+  "categoryId": 7,
+  "status": "DRAFT",
+  "updatedAt": "2026-12-13T12:00:00.000001Z",
+  "version": 0,
+  "categoryPath": [{"id": 1, "name": "Books"}, {"id": 7, "name": "Fiction"}],
+  "attributes": [],
+  "requiredAttributes": 1,
+  "populatedRequiredAttributes": 0
+}
+```
+
+Example PUT /api/products/0001234567890 request:
+
+```json
+{
+  "version": 0,
+  "name": "Example book",
+  "categoryId": 7,
+  "status": "ACTIVE",
+  "attributes": [{"attributeCode": "title", "textValue": "Example title"}]
+}
+```
+
+Example PUT response (200), also the subsequent GET response:
+
+```json
+{
+  "ean": "0001234567890",
+  "name": "Example book",
+  "categoryId": 7,
+  "status": "ACTIVE",
+  "updatedAt": "2026-12-13T12:01:00Z",
+  "version": 1,
+  "categoryPath": [{"id": 1, "name": "Books"}, {"id": 7, "name": "Fiction"}],
+  "attributes": [{
+    "attributeCode": "title",
+    "textValue": "Example title",
+    "numberValue": null,
+    "booleanValue": null,
+    "dictionaryValueId": null,
+    "dictionaryValueLabel": null
+  }],
+  "requiredAttributes": 1,
+  "populatedRequiredAttributes": 1
+}
+```
+
+IDs, names and timestamps above are illustrative, not seeded application data.
+Other input examples, assuming applicable definitions:
+
+```json
+[
+  {"attributeCode": "authors", "textValue": "First author"},
+  {"attributeCode": "authors", "textValue": "Second author"},
+  {"attributeCode": "weight", "numberValue": 0},
+  {"attributeCode": "available", "booleanValue": false},
+  {"attributeCode": "brand", "dictionaryValueId": 9}
+]
+```
+
+The last entry returns its selected ID and label, for example:
+
+```json
+{"attributeCode":"brand","textValue":null,"numberValue":null,"booleanValue":null,"dictionaryValueId":9,"dictionaryValueLabel":"Example brand"}
+```
+
+ProductValidator reuses CategoryService inheritance and fetches referenced
+dictionary entries together. It validates every supplied value for drafts too.
+ACTIVE completeness counts distinct required attribute codes, including inherited
+ones. A 0/0 product is complete. Missing categories/products return 404. Validation
+returns 400 with a ProblemDetail `errors` map keyed by field, list index or
+`attributes.CODE`. Duplicate EAN and stale/concurrent versions return 409.
+
+On category changes, the client must send only the target applicable values.
+Common values included in the request survive; omitted values are deleted,
+including obsolete attributes. Supplied non-applicable values are rejected.
+The backend never restores omitted values or implicitly downgrades ACTIVE.
+The future frontend must warn and confirm destructive category changes.
+
+Create validates before insertion. The primary key is the final protection
+against concurrent duplicate EAN; only a violation of `pk_product` is translated
+to that conflict. Update loads and compares the version, validates the full state,
+marks the parent dirty and flushes its version-checked write before deleting
+old children. It then inserts target children and flushes again. Every step
+shares one transaction, so validation/persistence/conflict failures roll back
+the entire aggregate. Version values are never assigned manually.
+Timestamp advancement is at least one microsecond, including attribute-only
+or identical-state PUTs. A successful response contains the flushed version.
+Reads use a repeatable-read transaction and a fetch query for attribute definitions
+and selected dictionary labels, avoiding per-value queries.
+
+Limitations: no product list, deletion, bulk update or frontend yet; no performance
+claim for large datasets. Full-state PUT replaces child rows rather than diffing
+them. Direct SQL and future definition administration must preserve the same
+business invariants. No migration or dependency changes were needed.
+
 ### Pending
 
-- [ ] Business logic and validation.
-- [ ] REST API implementation.
-- [ ] Optimistic locking implementation.
+- [ ] Remaining business logic and validation for bulk operations.
+- [ ] Product list and bulk REST API implementation.
+- [ ] Optimistic locking for bulk operations.
 - [ ] Bulk operations.
 - [ ] Production-like data generator.
 - [ ] React frontend initialization.
@@ -891,7 +1025,7 @@ search performance has not yet been measured.
 - [ ] Dictionary management.
 - [ ] Category change data loss warning.
 - [ ] Frontend bulk operations.
-- [ ] Business logic integration tests.
+- [ ] Remaining business logic integration tests for bulk operations.
 - [ ] Performance verification.
 - [ ] Full application Docker Compose setup.
 - [ ] Final documentation review.
