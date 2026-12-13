@@ -1,3 +1,4 @@
+import { capitalizeFirst } from '../../../shared/utils/presentation';
 import { useMemo } from 'react';
 import {
     Alert,
@@ -142,7 +143,7 @@ export const ProductFilters = ({
                 <Autocomplete
                     options={attributes.data ?? []}
                     value={attributeValue}
-                    getOptionLabel={(option) => option.name}
+                    getOptionLabel={(option) => capitalizeFirst(option.name)}
                     isOptionEqualToValue={(a, b) => a.code === b.code}
                     onChange={(_, option) =>
                         change({ attributeCode: option?.code, dictionaryValueId: undefined })

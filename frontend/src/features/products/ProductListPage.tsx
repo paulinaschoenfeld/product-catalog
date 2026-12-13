@@ -1,4 +1,4 @@
-import { Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchProducts } from './api';
 import { useProductListParams } from './hooks/useProductListParams';
@@ -22,10 +22,12 @@ export const ProductListPage = () => {
         query.data &&
         state.page > 0 &&
         state.page >= query.data.totalPages;
-    const countLabel = query.isPlaceholderData
+    const countLabel = query.isFetching
         ? 'Updating results…'
         : query.data
-          ? `${query.data.totalElements.toLocaleString('en-GB')} products`
+          ? query.data.totalElements === 0
+              ? 'No products found'
+              : `${query.data.totalElements.toLocaleString('en-GB')} ${query.data.totalElements === 1 ? 'product' : 'products'} found`
           : 'Product directory';
     return (
         <Stack
@@ -77,10 +79,6 @@ export const ProductListPage = () => {
                 >
                     Add product
                 </Button>
-                <Chip
-                    label={countLabel}
-                    variant="outlined"
-                />
             </Stack>
             <ProductFilters
                 state={state}
@@ -124,6 +122,12 @@ export const ProductListPage = () => {
                     </Stack>
                 </Paper>
             )}
+            <Box
+                role="toolbar"
+                aria-label="Product results"
+            >
+                <Typography role="status">{countLabel}</Typography>
+            </Box>
             {!query.error && query.data && !outsidePage && (
                 <ProductTable
                     data={query.data}

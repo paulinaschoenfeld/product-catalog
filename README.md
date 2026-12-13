@@ -1688,6 +1688,100 @@ conflict and inline-creation interactions use mocked HTTP in automated tests.
 The existing Vite chunk-size warning remains (about 1.24 MB minified, 379 KB gzip).
 Backend tests were not rerun because backend code and contracts were unchanged.
 
+### Product editor validation and usability follow-up
+
+Manual testing and code review found that the initial editor had insufficient
+interactive validation and feedback that was invisible near Save, despite its
+76 automated tests passing. Validation ran only inside save(), the empty form
+could expose an enabled Save button, and several controls did not forward blur
+or the actual input reference to React Hook Form. The original interaction tests
+mainly submitted valid data and did not verify these failures.
+
+The editor now uses one React Hook Form resolver based on validateForm, with
+onTouched validation and onChange revalidation. Aggregate validation also updates
+dependent fields and isValid after status, category, dictionary and repeated-value
+changes. Error presentation is separate: untouched empty fields stay neutral on
+initial entry, visited fields show errors after blur and update while corrected,
+and choosing ACTIVE exposes all activation errors. Specific typed-value errors
+take precedence over missing-required messages. No numeric conversion or rounding
+was introduced; the existing lossless decimal representation remains in place.
+
+Save is disabled for any invalid field, pending validation/save/category reads,
+failed category loading or an unconfirmed category change. An explanation and
+completeness sit beside the actions. Review errors provides an explicit way to
+reveal all errors while Save is disabled; submitting invalid data (including with
+Enter) also shows a Snackbar. Normal typing and blur do not show Snackbars or
+move focus. Error summaries provide navigation to individual inputs and to the
+first error. Server field errors remain attached to unchanged values, including
+after category reordering and removal of another repeated row. Editing an
+unrelated field no longer clears them. API errors and concurrency conflicts
+remain persistent near the actions, with confirmed reload for version conflicts.
+
+General information, category, attribute inputs and save feedback are separate
+components. Status is now beside EAN and name; the redundant header Chip is gone.
+Attribute labels appear once, above their controls, with a data type and a
+multiple-values hint. Add/remove actions use compact rows. Desktop forms have
+two attribute columns; small screens have one and retain document scrolling.
+The list keeps its existing table behavior, places Add product on the right of
+the header and the count beside the title area, and uses `1 product`.
+
+Verification: all 87 frontend tests pass, retaining the original 76 and adding
+11 regression cases for blur/correction, isValid-driven saving, complete error
+summaries and focus, activation/deactivation, typed number errors, category
+dependencies, persistent server errors, repeated rows and singular list counts.
+Existing valid-submit tests now wait for resolver validation before clicking Save.
+format:check, typecheck, lint, test, build and git diff --check were run.
+
+Browser verification used a separate disposable PostgreSQL 17 container
+`product-catalog-form-review-20261213` on port 55432, database `form_review`,
+backend port 8082 and Vite port 5175. Only that isolated database received fixture
+definitions and product writes; the developer database and generator were not
+changed. The actual browser scenario pasted a 14-digit EAN, blurred it, corrected
+it to `000123`, entered an invalid number, attempted activation, reviewed all
+errors and the Snackbar, navigated to the numeric error, corrected it to `12.5`,
+selected a dictionary value and No, reached completeness 4/4 and saved ACTIVE.
+The server persisted the leading-zero EAN, and the list showed `1 product` and
+the success notification. Reopening edit preserved values and read-only EAN.
+At 1440x1000 and 390x844, the form had no horizontal document overflow; the small
+viewport could scroll to Save. Backend contracts, backend source and generator
+are unchanged. The existing Vite chunk-size warning remains.
+
+### Final product editor UX follow-up
+
+The products count is now plain text in a table toolbar above the grid, with
+singular, plural, empty and updating states. Add product remains the right-hand
+page action. The editor restores the back arrow and separates EAN and modification
+date using layout spacing. Table and editor share local-time date formatting.
+capitalizeFirst changes only the first character of category/attribute display
+labels; product names, dictionary labels, identifiers and request values retain
+their original contents.
+
+Multi-valued dictionary attributes use one server-searchable multiple Autocomplete
+with removable chips and one Create dictionary value action. Selected labels are
+retained outside current search results. Creation appends the returned selection;
+the independent-write warning and conflict handling remain. The full value array
+still serializes to individual ProductValueInput entries. Other multi-valued
+types keep stable repeated inputs, hide Remove for the sole input (which can
+still be cleared), and expose Add another value.
+
+Completeness reuses the same missing-required calculation as the fraction and
+shows a full-width progress bar, percentage, missing names/reasons and links to
+inputs. Draft explains that missing required values are allowed until activation;
+Active warns and remains blocked. Invalid supplied values remain errors in both
+statuses. No category/loaded definitions means no ready-product success claim.
+
+Verification: 91 tests pass, retaining the previous 87 cases with updated UI
+interactions. Added coverage includes capitalization/date formatting, off-page
+dictionary chips, selecting/deleting/creating values with preserved selections
+and the unchanged multi-value payload, and clearing the sole repeated input.
+format:check, typecheck, lint, test, build and git diff --check pass. The existing
+bundle-size warning remains. Browser checks used the isolated form_review database
+and ports 8082/5175: a dictionary fixture was enabled for multiple values, another
+value was created inline, both chips were saved and restored on reopening edit,
+one chip was removed with Backspace and selected again, and completeness stayed
+4/4 (100%). Developer data, backend code, schema and generator were unchanged.
+These changes remain part of the uncommitted validation/UX iteration.
+
 ### Pending
 
 - [x] Dynamic product form.

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useEffect, useRef, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import type { FieldPath } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../../api/client';
@@ -13,8 +13,9 @@ import {
     fromProduct,
     lostAttributes,
     toPayload,
-    validateForm,
 } from '../utils/form';
+import { createProductResolver, serverIssue } from '../utils/validation';
+import type { ServerIssue } from '../utils/validation';
 import { createProduct, fetchProduct, updateProduct } from '../api';
 import { fetchCategoryAttributes } from '../../categories/api';
 import { useNotification } from '../../../shared/hooks/useNotification';
@@ -24,9 +25,21 @@ export const useProductEditor = (
     definitions: EffectiveAttribute[],
     onSaved: () => void,
 ) => {
+    const serverIssues = useRef<ServerIssue[]>([]);
     const form = useForm<ProductFormModel>({
         defaultValues: product ? fromProduct(product, definitions) : emptyForm(),
+        resolver: (model, context, options) =>
+            createProductResolver(serverIssues)(model, context, options),
+        mode: 'onTouched',
+        reValidateMode: 'onChange',
+        shouldFocusError: false,
     });
+    const values = useWatch({ control: form.control });
+    const { trigger } = form;
+    // Validate dependencies together. Presentation separately gates errors by touch/activation/submit.
+    useEffect(() => {
+        void trigger();
+    }, [values, trigger]);
     const client = useQueryClient();
     const notify = useNotification();
     const [conflict, setConflict] = useState(false);
@@ -54,7 +67,7 @@ export const useProductEditor = (
             shouldDirty: true,
         });
         form.setValue('categoryId', id, { shouldDirty: true });
-        form.clearErrors();
+        void form.trigger();
         setPendingCategory(null);
     };
     const selectCategory = async (id: number) => {
@@ -88,15 +101,6 @@ export const useProductEditor = (
     };
     const save = async (model: ProductFormModel) => {
         if (saving.current || categoryLoading || pendingCategory || categoryError) return;
-        form.clearErrors();
-        const errors = validateForm(model);
-        if (Object.keys(errors).length) {
-            Object.entries(errors).forEach(([path, message]) =>
-                form.setError(path as FieldPath<ProductFormModel>, { message }),
-            );
-            setError('Please correct the highlighted fields.');
-            return;
-        }
         saving.current = true;
         setError('');
         try {
@@ -112,19 +116,29 @@ export const useProductEditor = (
         } catch (e) {
             if (e instanceof ApiError && e.status === 409) {
                 if (product) setConflict(true);
-                else form.setError('ean', { message: 'A product with this EAN already exists.' });
+                else {
+                    const message = 'A product with this EAN already exists.';
+                    serverIssues.current.push(serverIssue('ean', message, model));
+                    form.setError('ean', { type: 'server', message });
+                }
             }
             const unknown: string[] = [];
             if (e instanceof ApiError)
                 Object.entries(e.problem.errors ?? {}).forEach(([key, message]) => {
                     const path = backendErrorPath(key, model, toPayload(model).paths);
-                    if (path) form.setError(path as FieldPath<ProductFormModel>, { message });
-                    else unknown.push(`${key}: ${message}`);
+                    if (path) {
+                        serverIssues.current.push(serverIssue(path, message, model));
+                        form.setError(path as FieldPath<ProductFormModel>, {
+                            type: 'server',
+                            message,
+                        });
+                    } else unknown.push(`${key}: ${message}`);
                 });
             setError(
                 [e instanceof Error ? e.message : 'Failed to save product.', ...unknown].join(' '),
             );
             notify('Failed to save product.', 'error');
+            void form.trigger();
         } finally {
             saving.current = false;
         }
@@ -146,6 +160,7 @@ export const useProductEditor = (
                 queryFn: ({ signal }) => fetchCategoryAttributes(latest.categoryId, signal),
                 staleTime: 0,
             });
+            serverIssues.current = [];
             form.reset(fromProduct(latest, attrs));
             setUpdatedAt(latest.updatedAt);
             setConflict(false);
@@ -157,6 +172,8 @@ export const useProductEditor = (
         form,
         updatedAt,
         save,
+        invalidSubmit: () =>
+            notify('Please correct the highlighted fields before saving.', 'error'),
         reload,
         conflict,
         error,

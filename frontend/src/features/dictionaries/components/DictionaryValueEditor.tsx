@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { Ref } from 'react';
 import {
     Alert,
     Autocomplete,
@@ -21,18 +22,30 @@ import { useDictionarySearch } from '../hooks/useDictionarySearch';
 interface Props {
     dictionaryId: number;
     value: DictionaryValue | null;
+    selectedValues?: DictionaryValue[];
+    onValuesChange?: (values: DictionaryValue[]) => void;
     onChange: (value: DictionaryValue | null) => void;
     label: string;
     error?: string;
     disabled?: boolean;
+    onBlur?: () => void;
+    inputRef?: Ref<HTMLInputElement>;
+    inputId?: string;
+    labelId?: string;
 }
 export const DictionaryValueEditor = ({
     dictionaryId,
     value,
+    selectedValues,
+    onValuesChange,
     onChange,
     label,
     error,
     disabled = false,
+    onBlur,
+    inputRef,
+    inputId,
+    labelId,
 }: Props) => {
     const { query, text, setText } = useDictionarySearch(dictionaryId);
     const [typing, setTyping] = useState({ dictionaryId, active: false });
@@ -47,8 +60,13 @@ export const DictionaryValueEditor = ({
         retry: false,
     });
     const selected = value?.dictionaryId === dictionaryId ? value : null;
+    const multiple = selectedValues !== undefined;
+    const selections = (selectedValues ?? (selected ? [selected] : [])).filter(
+        (v) => v.dictionaryId === dictionaryId,
+    );
     const options = [...(query.data?.content ?? []).filter((v) => v.dictionaryId === dictionaryId)];
-    if (selected && !options.some((v) => v.id === selected.id)) options.unshift(selected);
+    for (const item of selections)
+        if (!options.some((v) => v.id === item.id)) options.unshift(item);
     const create = async () => {
         if (locked.current) return;
         if (!newValue.trim()) {
@@ -60,7 +78,8 @@ export const DictionaryValueEditor = ({
             const created = await mutation.mutateAsync(newValue);
             client.setQueryData(['dictionary-value', dictionaryId, created.id], created);
             void client.invalidateQueries({ queryKey: ['dictionary-values', dictionaryId] });
-            onChange(created);
+            if (multiple) onValuesChange?.([...selections, created]);
+            else onChange(created);
             setOpen(false);
             setText('');
             notify('Dictionary value created successfully.', 'success');
@@ -72,15 +91,18 @@ export const DictionaryValueEditor = ({
     };
     return (
         <Stack spacing={1}>
-            <Autocomplete
+            <Autocomplete<DictionaryValue, boolean>
+                multiple={multiple}
                 disabled={disabled}
                 inputValue={
                     typing.dictionaryId === dictionaryId && typing.active
                         ? text
-                        : (selected?.value ?? '')
+                        : multiple
+                          ? ''
+                          : (selected?.value ?? '')
                 }
                 options={options}
-                value={selected}
+                value={multiple ? selections : selected}
                 getOptionLabel={(v) => v.value}
                 isOptionEqualToValue={(a, b) => a.id === b.id && a.dictionaryId === b.dictionaryId}
                 filterOptions={(items) => items}
@@ -95,14 +117,25 @@ export const DictionaryValueEditor = ({
                     }
                 }}
                 onChange={(_, option) => {
-                    onChange(option);
+                    if (Array.isArray(option)) onValuesChange?.(option);
+                    else onChange(option);
                     setTyping({ dictionaryId, active: false });
                     setText('');
                 }}
                 renderInput={(params) => (
                     <TextField
                         {...params}
-                        label={label}
+                        inputRef={inputRef}
+                        onBlur={onBlur}
+                        label={labelId ? undefined : label}
+                        slotProps={{
+                            ...params.slotProps,
+                            htmlInput: {
+                                ...params.slotProps.htmlInput,
+                                id: inputId ?? params.id,
+                                'aria-labelledby': labelId,
+                            },
+                        }}
                         error={!!error}
                         helperText={error ?? 'Searches up to 20 matching values'}
                     />
@@ -126,7 +159,7 @@ export const DictionaryValueEditor = ({
                     mutation.reset();
                 }}
             >
-                Add new value
+                Create dictionary value
             </Button>
             <Dialog
                 open={open}

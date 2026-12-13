@@ -7,15 +7,24 @@ const completeness = (populated: number, required: number) => {
     };
 };
 
-export const Completeness = ({ populated, required }: { populated: number; required: number }) => {
+export const Completeness = ({
+    populated,
+    required,
+    expanded = false,
+}: {
+    populated: number;
+    required: number;
+    expanded?: boolean;
+}) => {
     const result = completeness(populated, required);
     return (
-        <Box sx={{ width: 108, py: 1 }}>
+        <Box sx={{ width: expanded ? '100%' : 108, py: 1 }}>
             <Typography
                 variant="body2"
                 sx={{ fontVariantNumeric: 'tabular-nums', mb: 0.5 }}
             >
                 {result.label}
+                {expanded ? ` required attributes populated (${Math.round(result.percent)}%)` : ''}
             </Typography>
             <LinearProgress
                 variant="determinate"

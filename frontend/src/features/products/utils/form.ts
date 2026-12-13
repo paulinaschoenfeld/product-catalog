@@ -1,4 +1,4 @@
-import type { EffectiveAttribute } from '../../../types/attribute';
+import type { AttributeType, EffectiveAttribute } from '../../../types/attribute';
 import type {
     CreateProductRequest,
     ProductResponse,
@@ -7,6 +7,13 @@ import type {
 } from '../../../types/product';
 import type { FormAttribute, FormValue, ProductFormModel } from '../types/form';
 import { isDecimal } from './decimal';
+
+export const valueMessages: Record<AttributeType, string> = {
+    TEXT: 'Enter a nonblank text value.',
+    NUMBER: 'Enter a valid number, for example 12.5.',
+    BOOLEAN: 'Select Yes or No.',
+    DICTIONARY: 'Select a value from the dictionary.',
+};
 export const emptyValue = (): FormValue => ({ value: '', dictionary: null });
 export const emptyForm = (): ProductFormModel => ({
     ean: '',
@@ -75,11 +82,13 @@ export const fromProduct = (
         return { definition, values: values.length ? values : [emptyValue()] };
     }),
 });
+export const missingRequired = (attributes: FormAttribute[]) =>
+    attributes.filter((a) => a.definition.required && !a.values.some((v) => validValue(a, v)));
 export const formCompleteness = (attributes: FormAttribute[]) => {
     const required = attributes.filter((a) => a.definition.required);
     return {
         required: required.length,
-        populated: required.filter((a) => a.values.some((v) => validValue(a, v))).length,
+        populated: required.length - missingRequired(attributes).length,
     };
 };
 export const validateForm = (form: ProductFormModel): Record<string, string> => {
@@ -92,14 +101,15 @@ export const validateForm = (form: ProductFormModel): Record<string, string> => 
         a.values.forEach((v, j) => {
             if (hasValue(v) && !validValue(a, v))
                 errors['attributes.' + i + '.values.' + j + '.value'] =
-                    'Enter a valid value of the declared type.';
+                    valueMessages[a.definition.type];
         });
         if (
             form.status === 'ACTIVE' &&
             a.definition.required &&
             !a.values.some((v) => validValue(a, v))
         )
-            errors['attributes.' + i + '.values.0.value'] = 'Required to activate this product.';
+            errors['attributes.' + i + '.values.0.value'] ??=
+                valueMessages[a.definition.type] + ' Required to activate this product.';
     });
     return errors;
 };

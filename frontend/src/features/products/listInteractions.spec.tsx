@@ -46,6 +46,22 @@ const renderList = (entry = '/products?page=1') => {
     );
 };
 
+it('uses a singular product count and keeps Add product as the header action', async () => {
+    renderList();
+    vi.mocked(fetchProducts).mockResolvedValue({
+        ...page({ search: '', sort: 'name', direction: 'asc', page: 0, size: 20 }),
+        totalElements: 1,
+        totalPages: 1,
+    });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Status' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Active' }));
+    expect(await screen.findByText('1 product found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add product' })).toHaveAttribute(
+        'href',
+        '/products/new',
+    );
+});
+
 afterEach(() => {
     vi.useRealTimers();
     vi.mocked(fetchProducts).mockReset();

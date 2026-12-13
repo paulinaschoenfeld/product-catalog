@@ -1,9 +1,16 @@
-import { Controller, useFieldArray, useFormContext } from 'react-hook-form';
-import { Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { capitalizeFirst } from '../../../shared/utils/presentation';
+import { Controller, useWatch } from 'react-hook-form';
+import { formIssues } from '../utils/validation';
+import { DictionaryValueEditor } from '../../dictionaries/components/DictionaryValueEditor';
+import { useFieldError } from '../hooks/useFieldError';
+import { useId } from 'react';
+import { useFieldArray, useFormContext } from 'react-hook-form';
+import { Box, Button, Stack, Typography } from '@mui/material';
 import type { ProductFormModel } from '../types/form';
 import { emptyValue } from '../utils/form';
-import { DictionaryValueEditor } from '../../dictionaries/components/DictionaryValueEditor';
+import { AttributeValueField } from './AttributeValueField';
 
+const typeNames = { TEXT: 'Text', NUMBER: 'Number', BOOLEAN: 'Boolean', DICTIONARY: 'Dictionary' };
 export const AttributeFields = ({
     index,
     disabled = false,
@@ -11,96 +18,129 @@ export const AttributeFields = ({
     index: number;
     disabled?: boolean;
 }) => {
-    const { control, getValues, setValue } = useFormContext<ProductFormModel>();
+    const {
+        control,
+        getValues,
+        trigger,
+        formState: { errors },
+    } = useFormContext<ProductFormModel>();
     const definition = getValues(`attributes.${index}.definition`);
-    const { fields, append, remove } = useFieldArray({
+    const { fields, append, remove, replace } = useFieldArray({
         control,
         name: `attributes.${index}.values`,
     });
-    const label = definition.name + (definition.required ? ' *' : '');
+    const labelId = useId();
+    const values = useWatch({ control, name: `attributes.${index}.values` });
+    const error = useFieldError(`attributes.${index}.values.0.value`);
+    const dictionaryMultiple = definition.type === 'DICTIONARY' && definition.multiValued;
     return (
-        <Stack spacing={2}>
-            <Typography variant="subtitle2">
-                {label}
-                {definition.multiValued ? ' · Multiple values allowed' : ''}
-            </Typography>
-            {fields.map((item, valueIndex) => (
-                <Stack
-                    key={item.id}
-                    spacing={1}
+        <Stack spacing={1}>
+            <Box>
+                <Typography
+                    component="label"
+                    variant="subtitle2"
+                    id={labelId}
+                    htmlFor={labelId + '-' + fields[0]?.id}
                 >
-                    <Controller
-                        control={control}
-                        name={`attributes.${index}.values.${valueIndex}.value`}
-                        render={({ field, fieldState }) =>
-                            definition.type === 'DICTIONARY' ? (
-                                <Controller
-                                    control={control}
-                                    name={`attributes.${index}.values.${valueIndex}.dictionary`}
-                                    render={({ field: dictionary }) => (
-                                        <DictionaryValueEditor
-                                            disabled={disabled}
-                                            dictionaryId={definition.dictionaryId!}
-                                            value={dictionary.value}
-                                            onChange={dictionary.onChange}
-                                            label={label}
-                                            error={fieldState.error?.message}
-                                        />
-                                    )}
-                                />
-                            ) : definition.type === 'BOOLEAN' ? (
-                                <TextField
-                                    disabled={disabled}
-                                    {...field}
-                                    select
-                                    label={label}
-                                    error={!!fieldState.error}
-                                    helperText={fieldState.error?.message}
-                                >
-                                    <MenuItem value="">Not set</MenuItem>
-                                    <MenuItem value="true">Yes</MenuItem>
-                                    <MenuItem value="false">No</MenuItem>
-                                </TextField>
-                            ) : (
-                                <TextField
-                                    disabled={disabled}
-                                    {...field}
-                                    label={label}
-                                    error={!!fieldState.error}
-                                    helperText={fieldState.error?.message}
-                                    slotProps={{
-                                        htmlInput: {
-                                            inputMode:
-                                                definition.type === 'NUMBER' ? 'decimal' : 'text',
-                                        },
-                                    }}
-                                />
-                            )
-                        }
-                    />
-                    {definition.multiValued && (
-                        <Button
-                            sx={{ alignSelf: 'flex-end' }}
-                            onClick={() => {
-                                if (fields.length === 1)
-                                    setValue(`attributes.${index}.values.0`, emptyValue(), {
-                                        shouldDirty: true,
-                                    });
-                                else remove(valueIndex);
+                    {capitalizeFirst(definition.name)}
+                    {definition.required ? ' *' : ''}
+                </Typography>
+                <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block' }}
+                >
+                    {typeNames[definition.type]}
+                    {definition.multiValued ? ' | Multiple values allowed' : ''}
+                </Typography>
+            </Box>
+            {dictionaryMultiple ? (
+                <Controller
+                    control={control}
+                    name={`attributes.${index}.values.0.value`}
+                    render={({ field }) => (
+                        <DictionaryValueEditor
+                            dictionaryId={definition.dictionaryId!}
+                            value={null}
+                            selectedValues={values.flatMap((v) =>
+                                v.dictionary ? [v.dictionary] : [],
+                            )}
+                            onValuesChange={(items) => {
+                                replace(
+                                    items.length
+                                        ? items.map((dictionary) => ({ value: '', dictionary }))
+                                        : [emptyValue()],
+                                );
+                                void trigger('attributes');
                             }}
-                            aria-label={`Remove ${definition.name} value ${valueIndex + 1}`}
-                        >
-                            Remove value
-                        </Button>
+                            onChange={() => undefined}
+                            onBlur={field.onBlur}
+                            inputRef={field.ref}
+                            inputId={labelId + '-' + fields[0]?.id}
+                            labelId={labelId}
+                            label={capitalizeFirst(definition.name)}
+                            error={
+                                error ??
+                                formIssues(errors, getValues()).find(
+                                    (issue) =>
+                                        issue.type === 'server' &&
+                                        issue.path.startsWith(`attributes.${index}.values.`),
+                                )?.message
+                            }
+                            disabled={disabled}
+                        />
                     )}
-                </Stack>
-            ))}
-            {definition.multiValued && (
+                />
+            ) : (
+                fields.map((item, valueIndex) => (
+                    <Stack
+                        key={item.id}
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: 'flex-start' }}
+                    >
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <AttributeValueField
+                                index={index}
+                                valueIndex={valueIndex}
+                                definition={definition}
+                                disabled={disabled}
+                                id={labelId + '-' + item.id}
+                                labelId={labelId}
+                            />
+                        </Box>
+                        {definition.multiValued && fields.length > 1 && (
+                            <Button
+                                disabled={disabled}
+                                size="small"
+                                onClick={() => {
+                                    remove(valueIndex);
+                                    void trigger('attributes');
+                                }}
+                                aria-label={
+                                    'Remove ' +
+                                    capitalizeFirst(definition.name) +
+                                    ' value ' +
+                                    (valueIndex + 1)
+                                }
+                            >
+                                Remove
+                            </Button>
+                        )}
+                    </Stack>
+                ))
+            )}
+            {definition.multiValued && !dictionaryMultiple && (
                 <Button
+                    disabled={disabled}
+                    size="small"
                     sx={{ alignSelf: 'flex-start' }}
-                    onClick={() => append(emptyValue())}
+                    onClick={() => {
+                        append(emptyValue(), { shouldFocus: false });
+                        void trigger('attributes');
+                    }}
                 >
-                    Add {definition.name} value
+                    Add another value
                 </Button>
             )}
         </Stack>

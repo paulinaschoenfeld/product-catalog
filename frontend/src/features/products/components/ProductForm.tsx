@@ -1,26 +1,18 @@
+import { capitalizeFirst, formatDate } from '../../../shared/utils/presentation';
 import { useEffect, useRef, useState } from 'react';
-import { Controller, FormProvider, useFieldArray, useWatch } from 'react-hook-form';
+import { FormProvider, useFieldArray, useWatch } from 'react-hook-form';
 import { useBeforeUnload, useBlocker, useNavigate } from 'react-router-dom';
-import {
-    Alert,
-    Autocomplete,
-    Box,
-    Button,
-    Chip,
-    MenuItem,
-    Paper,
-    Stack,
-    TextField,
-    Typography,
-} from '@mui/material';
+import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import type { ProductResponse } from '../../../types/product';
 import type { EffectiveAttribute } from '../../../types/attribute';
 import type { CategoryOption } from '../../categories/types/category-option';
 import { useProductEditor } from '../hooks/useProductEditor';
-import { formCompleteness, lostAttributes } from '../utils/form';
-import { Completeness } from './Completeness';
+import { lostAttributes } from '../utils/form';
 import { AttributeFields } from './AttributeFields';
 import { ConfirmDialog } from './ConfirmDialog';
+import { GeneralInformation } from './GeneralInformation';
+import { CategorySection } from './CategorySection';
+import { SaveFeedback } from './SaveFeedback';
 
 export const ProductForm = ({
     product,
@@ -42,13 +34,10 @@ export const ProductForm = ({
     const { form } = editor;
     const {
         control,
-        register,
-        formState: { errors, isDirty },
+        formState: { isDirty, isValid, isValidating },
     } = form;
     const attributes = useWatch({ control, name: 'attributes' });
-    const status = useWatch({ control, name: 'status' });
     const { fields } = useFieldArray({ control, name: 'attributes' });
-    const complete = formCompleteness(attributes);
     const [reloadOpen, setReloadOpen] = useState(false);
     const [reloading, setReloading] = useState(false);
     const blocked = useBlocker(() => !saved.current && (isDirty || editor.isSaving));
@@ -65,6 +54,21 @@ export const ProductForm = ({
         [],
     );
     const busy = editor.isSaving || reloading;
+    const reason = busy
+        ? editor.isSaving
+            ? 'Saving product...'
+            : 'Loading the latest product...'
+        : editor.categoryLoading
+          ? 'Wait for the category attributes to load.'
+          : editor.pendingCategory
+            ? 'Confirm or cancel the category change before saving.'
+            : editor.categoryError
+              ? 'Retry category loading before saving.'
+              : !isValid
+                ? 'Enter a valid product name, EAN and category, and correct all supplied attribute values. Active products also need every required attribute.'
+                : isValidating
+                  ? 'Validating product...'
+                  : '';
     return (
         <FormProvider {...form}>
             <Stack
@@ -78,53 +82,30 @@ export const ProductForm = ({
                         void navigate(returnUrl);
                     }}
                 >
-                    ← Back to products
+                    <span aria-hidden="true">&#8592;</span> Back to products
                 </Button>
-                <Stack
-                    direction="row"
-                    sx={{ justifyContent: 'space-between', alignItems: 'center' }}
-                >
-                    <Box>
-                        <Typography
-                            variant="h4"
-                            component="h1"
-                        >
-                            {product ? 'Edit product' : 'Add product'}
-                        </Typography>
-                        {product && (
-                            <Typography color="text.secondary">
-                                EAN: {product.ean} · Last modified:{' '}
-                                {new Date(editor.updatedAt!).toLocaleString('en-GB')}
-                            </Typography>
-                        )}
-                    </Box>
-                    <Chip
-                        label={status === 'ACTIVE' ? 'Active' : 'Draft'}
-                        color={status === 'ACTIVE' ? 'success' : 'default'}
-                    />
-                </Stack>
-                {editor.error && <Alert severity="error">{editor.error}</Alert>}
-                {errors.version && <Alert severity="error">{errors.version.message}</Alert>}
-                {editor.conflict && (
-                    <Alert
-                        severity="error"
-                        action={
-                            <Button
-                                disabled={busy}
-                                onClick={() => setReloadOpen(true)}
-                            >
-                                Load latest version
-                            </Button>
-                        }
+                <Box>
+                    <Typography
+                        variant="h4"
+                        component="h1"
                     >
-                        This product was modified by another user. Your unsaved values are
-                        preserved. You can stay here or load the latest version.
-                    </Alert>
-                )}
+                        {product ? 'Edit product' : 'Add product'}
+                    </Typography>
+                    {product && (
+                        <Typography
+                            component="div"
+                            color="text.secondary"
+                            sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}
+                        >
+                            <span>EAN: {product.ean}</span>
+                            <span>Last modified: {formatDate(editor.updatedAt!)}</span>
+                        </Typography>
+                    )}
+                </Box>
                 <Box
                     component="form"
                     noValidate
-                    onSubmit={form.handleSubmit(editor.save)}
+                    onSubmit={form.handleSubmit(editor.save, editor.invalidSubmit)}
                 >
                     <Box
                         component="fieldset"
@@ -132,90 +113,28 @@ export const ProductForm = ({
                         sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}
                     >
                         <Stack spacing={3}>
+                            <GeneralInformation
+                                editing={!!product}
+                                disabled={busy}
+                            />
+                            <CategorySection
+                                categories={categories}
+                                disabled={busy}
+                                loading={editor.categoryLoading}
+                                error={editor.categoryError}
+                                onSelect={editor.selectCategory}
+                            />
                             <Paper
                                 variant="outlined"
                                 sx={{ p: 3 }}
                             >
                                 <Stack spacing={3}>
-                                    <Typography variant="h6">General information</Typography>
-                                    <TextField
-                                        label="Product name"
-                                        required
-                                        {...register('name')}
-                                        error={!!errors.name}
-                                        helperText={errors.name?.message}
-                                    />
-                                    <TextField
-                                        label="EAN"
-                                        {...register('ean')}
-                                        slotProps={{
-                                            input: { readOnly: !!product },
-                                            htmlInput: { inputMode: 'numeric' },
-                                        }}
-                                        error={!!errors.ean}
-                                        helperText={
-                                            errors.ean?.message ??
-                                            (product
-                                                ? 'EAN cannot be changed.'
-                                                : '1 to 13 digits; leading zeros are preserved.')
-                                        }
-                                    />
-                                </Stack>
-                            </Paper>
-                            <Paper
-                                variant="outlined"
-                                sx={{ p: 3 }}
-                            >
-                                <Stack spacing={2}>
-                                    <Typography variant="h6">Category</Typography>
-                                    <Controller
-                                        control={control}
-                                        name="categoryId"
-                                        render={({ field }) => (
-                                            <Autocomplete
-                                                disabled={busy}
-                                                disableClearable={field.value !== null}
-                                                options={categories}
-                                                value={
-                                                    categories.find((c) => c.id === field.value) ??
-                                                    null
-                                                }
-                                                getOptionLabel={(c) => c.label}
-                                                isOptionEqualToValue={(a, b) => a.id === b.id}
-                                                onChange={(_, option) => {
-                                                    if (option)
-                                                        void editor.selectCategory(option.id);
-                                                }}
-                                                renderInput={(params) => (
-                                                    <TextField
-                                                        {...params}
-                                                        label="Category"
-                                                        required
-                                                        error={!!errors.categoryId}
-                                                        helperText={errors.categoryId?.message}
-                                                    />
-                                                )}
-                                            />
-                                        )}
-                                    />
-                                    {editor.categoryLoading && (
-                                        <Typography role="status">
-                                            Loading category attributes...
-                                        </Typography>
-                                    )}
-                                    {editor.categoryError && (
-                                        <Alert severity="error">
-                                            {editor.categoryError} Select a category again to retry.
-                                        </Alert>
-                                    )}
-                                </Stack>
-                            </Paper>
-                            <Paper
-                                variant="outlined"
-                                sx={{ p: 3 }}
-                            >
-                                <Stack spacing={3}>
-                                    <Typography variant="h6">Product attributes</Typography>
+                                    <Typography
+                                        variant="h6"
+                                        component="h2"
+                                    >
+                                        Product attributes
+                                    </Typography>
                                     <Typography color="text.secondary">
                                         Fields marked * are required for activation and may remain
                                         empty in Draft.
@@ -227,53 +146,40 @@ export const ProductForm = ({
                                                 : 'Select a category to load its attributes.'}
                                         </Typography>
                                     )}
-                                    {fields.map((field, index) => (
-                                        <AttributeFields
-                                            disabled={busy}
-                                            key={field.id}
-                                            index={index}
-                                        />
-                                    ))}
-                                </Stack>
-                            </Paper>
-                            <Paper
-                                variant="outlined"
-                                sx={{ p: 3 }}
-                            >
-                                <Stack spacing={2}>
-                                    <Typography variant="h6">Completeness and status</Typography>
-                                    <Completeness {...complete} />
-                                    <Controller
-                                        control={control}
-                                        name="status"
-                                        render={({ field }) => (
-                                            <TextField
+                                    <Box
+                                        sx={{
+                                            display: 'grid',
+                                            gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                                            gap: 3,
+                                            alignItems: 'start',
+                                        }}
+                                    >
+                                        {fields.map((field, index) => (
+                                            <AttributeFields
                                                 disabled={busy}
-                                                {...field}
-                                                select
-                                                label="Status"
-                                                error={!!errors.status}
-                                                helperText={errors.status?.message}
-                                            >
-                                                <MenuItem value="DRAFT">Draft</MenuItem>
-                                                <MenuItem value="ACTIVE">Active</MenuItem>
-                                            </TextField>
-                                        )}
-                                    />
-                                    {status === 'ACTIVE' &&
-                                        complete.populated < complete.required && (
-                                            <Alert severity="warning">
-                                                Active products must have all required attributes
-                                                populated. Complete the missing fields before
-                                                saving.
-                                            </Alert>
-                                        )}
+                                                key={field.id}
+                                                index={index}
+                                            />
+                                        ))}
+                                    </Box>
                                 </Stack>
                             </Paper>
+                            <SaveFeedback
+                                definitionsReady={
+                                    !editor.categoryLoading &&
+                                    !editor.categoryError &&
+                                    !editor.pendingCategory
+                                }
+                                reason={reason}
+                                error={editor.error}
+                                conflict={editor.conflict}
+                                onReload={() => setReloadOpen(true)}
+                                disabled={busy}
+                            />
                             <Stack
                                 direction="row"
                                 spacing={2}
-                                sx={{ justifyContent: 'flex-end' }}
+                                sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}
                             >
                                 <Button
                                     onClick={() => {
@@ -282,17 +188,24 @@ export const ProductForm = ({
                                 >
                                     Cancel
                                 </Button>
+                                {!isValid && (
+                                    <Button
+                                        disabled={busy}
+                                        onClick={() => {
+                                            void form.handleSubmit(
+                                                () => undefined,
+                                                editor.invalidSubmit,
+                                            )();
+                                        }}
+                                    >
+                                        Review errors
+                                    </Button>
+                                )}
                                 <Button
                                     variant="contained"
                                     type="submit"
-                                    disabled={
-                                        busy ||
-                                        editor.categoryLoading ||
-                                        !!editor.categoryError ||
-                                        !!editor.pendingCategory ||
-                                        (status === 'ACTIVE' &&
-                                            complete.populated < complete.required)
-                                    }
+                                    disabled={!!reason}
+                                    aria-describedby={reason ? 'save-disabled-reason' : undefined}
                                 >
                                     {editor.isSaving ? 'Saving...' : 'Save product'}
                                 </Button>
@@ -316,7 +229,7 @@ export const ProductForm = ({
                             lostAttributes(attributes, editor.pendingCategory.definitions).map(
                                 (a) => (
                                     <li key={a.definition.code}>
-                                        {a.definition.name}:{' '}
+                                        {capitalizeFirst(a.definition.name)}:{' '}
                                         {a.values
                                             .map((v) => v.dictionary?.value ?? v.value)
                                             .filter(Boolean)

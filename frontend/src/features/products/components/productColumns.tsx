@@ -3,7 +3,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import type { ProductListItem } from '../../../types/product';
 import { Completeness } from './Completeness';
 
-const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+import { capitalizeFirst, formatDate } from '../../../shared/utils/presentation';
 
 export const productColumns: GridColDef<ProductListItem>[] = [
     {
@@ -42,7 +42,8 @@ export const productColumns: GridColDef<ProductListItem>[] = [
         minWidth: 230,
         flex: 1.2,
         sortable: false,
-        valueGetter: (_, row) => row.categoryPath.map((part) => part.name).join(' / '),
+        valueGetter: (_, row) =>
+            row.categoryPath.map((part) => capitalizeFirst(part.name)).join(' / '),
         renderCell: ({ value }) => (
             <Typography
                 variant="body2"
@@ -83,6 +84,6 @@ export const productColumns: GridColDef<ProductListItem>[] = [
         field: 'updatedAt',
         headerName: 'Last modified',
         width: 190,
-        valueFormatter: (value) => date.format(new Date(value as string)),
+        valueFormatter: (value) => formatDate(value as string),
     },
 ];

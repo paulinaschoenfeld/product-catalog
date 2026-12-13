@@ -1,8 +1,11 @@
+import type { Page } from '../../types/api';
+import type { ListParams } from './types/list';
 import { get, post, put } from '../../api/client';
 import type {
     CreateProductRequest,
     UpdateProductRequest,
     ProductResponse,
+    ProductListItem,
 } from '../../types/product';
 import { parseProduct, serializeProduct } from './utils/decimal';
 
@@ -17,9 +20,6 @@ export const updateProduct = (ean: string, body: UpdateProductRequest) =>
         parseProduct,
         serializeProduct,
     );
-import type { Page } from '../../types/api';
-import type { ProductListItem } from '../../types/product';
-import type { ListParams } from './types/list';
 
 export const productUrl = (state: ListParams): string => {
     // HTTP pagination is independent of the public, one-based URL representation.
