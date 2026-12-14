@@ -265,7 +265,25 @@ A FULL run with seed **42** produced the following measured dataset:
 The generator is seeded and uses a fixed reference timestamp for reproducible logical data;
 identity sequence values need not repeat. It creates thematic categories, typed values,
 multi-valued attributes and varying DRAFT completeness while keeping ACTIVE products valid.
+Popularity is deliberately uneven. For each product, the generator chooses a featured
+category with 70% probability (one deepest category per domain, breaking ties by highest ID),
+and otherwise samples uniformly from all categories (30%). Within the featured branch,
+domain weights are Electronics 35%, Books 20%, Clothing 18%, Home 12%, Sports 10% and
+Beauty 5%; these contribute
+24.5%, 14%, 12.6%, 8.4%, 7% and 3.5% of all category draws, respectively, plus each featured
+category's share of the uniform branch.
+
+For each dictionary-value draw, 80% of attempts sample uniformly from the first 10 entries
+when the dictionary has more than 10 values, or the first two (or fewer) otherwise; 20%
+sample uniformly from the whole dictionary. Thus the first 10 of 50,000 entries receive
+80.004% of draw probability in the largest dictionary. These are sampling probabilities,
+not exact observed dataset proportions; repeated values within a multi-value set are rejected
+and redrawn.
+
 Verification SQL is available in [verify-data.sql](backend/src/main/resources/generator/verify-data.sql).
+It is intended for a freshly generated dataset: it also checks that every product starts
+at version 0 (and has a 13-digit generated EAN). After edits or bulk updates, that initial-state
+check can report violations even when the updated products remain valid.
 
 ### Environment and methodology
 
