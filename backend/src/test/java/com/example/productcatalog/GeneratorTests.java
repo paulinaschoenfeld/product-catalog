@@ -41,7 +41,8 @@ class GeneratorTests {
         assertThat(report.products()).isEqualTo(300);
         assertThat(report.categories()).isEqualTo(30);
         assertThat(report.attributes()).isEqualTo(90);
-        assertThat(report.dictionaryValues()).isEqualTo(124);
+        assertThat(report.dictionaryValues()).isEqualTo(jdbc.queryForObject("select count(*) from dictionary_value", Long.class));
+        assertThat(report.dictionaries()).isEqualTo(jdbc.queryForObject("select count(*) from dictionary", Long.class));
         assertThat(jdbc.queryForObject("select count(*) from product_attribute", Long.class)).isEqualTo(report.productValues());
         assertThat(report.productValues() / 300.0).isBetween(17.0, 23.0);
         assertThat(jdbc.queryForObject("select count(distinct type) from attribute", Integer.class)).isEqualTo(4);
@@ -62,6 +63,9 @@ class GeneratorTests {
         assertThat(results.get(5).stream().filter(row -> row.get("status").equals("DRAFT"))
                 .map(row -> row.get("populated")).distinct().count()).isGreaterThan(1);
         System.out.println("Measured isolated generator fixture: " + report);
+        assertThat(jdbc.queryForObject("select count(*) from attribute where code !~ '^[a-z][a-z0-9_]*$' or name !~ '^[A-Z]'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from category where name like '%collection%'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from category_attribute ca join attribute a on a.code=ca.attribute_code join category c on c.id=ca.category_id where c.parent_id is null and a.code not like lower(c.name)||'_%'", Integer.class)).isZero();
     }
 
     @Test
@@ -112,6 +116,38 @@ class GeneratorTests {
                 .run("--generator.products=30", "--generator.categories=12", "--generator.attributes=30",
                         "--generator.dictionary-values=10", "--generator.batch-size=7")) {
             assertThat(generated.isActive()).isFalse();
+        }
+    }
+
+    @Test
+    void fullMetadataIsThematicWithoutGeneratingFullProductDataset() {
+        var report = generator.generate(new GeneratorSettings(GeneratorSettings.Dataset.SMALL,
+                300, 500, 300, 50000, 42, 73, 6, Instant.parse("2026-01-01T00:00:00Z")));
+        assertThat(report.categories()).isEqualTo(500);
+        assertThat(report.attributes()).isEqualTo(300);
+        assertThat(report.productValues() / 300.0).isBetween(17.0, 23.0);
+        assertThat(jdbc.queryForObject("select max(n) from (select count(*) n from dictionary_value group by dictionary_id) d", Long.class)).isEqualTo(50000);
+        assertThat(jdbc.queryForObject("select count(*) from category where parent_id is null", Integer.class)).isEqualTo(6);
+        assertThat(jdbc.queryForObject("select count(*) from product p join category c on c.id=p.category_id where c.name like '%Jackets%' and p.name not like '%Jackets%'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from product_attribute v join attribute a on a.code=v.attribute_code where a.name='Screen size inches' and v.number_value not between 10 and 40", Integer.class)).isZero();
+        var examples = jdbc.queryForList("""
+                with recursive paths as (
+                    select id, name::text path from category where parent_id is null
+                    union all select c.id, p.path||' / '||c.name from category c join paths p on c.parent_id=p.id
+                )
+                select distinct on (split_part(path,' / ',1)) ean,p.name,path
+                from product p join paths c on c.id=p.category_id
+                order by split_part(path,' / ',1),ean
+                """);
+        assertThat(examples).hasSize(6);
+        for (var example : examples) {
+            System.out.println("Generated example: " + example);
+            System.out.println(jdbc.queryForList("""
+                    select a.name,coalesce(v.text_value,v.number_value::text,v.boolean_value::text,d.value) value
+                    from product_attribute v join attribute a on a.code=v.attribute_code
+                    left join dictionary_value d on d.id=v.dictionary_value_id
+                    where v.product_ean=? order by a.code limit 6
+                    """, example.get("ean")));
         }
     }
 

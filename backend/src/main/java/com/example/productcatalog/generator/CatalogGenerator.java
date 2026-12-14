@@ -22,28 +22,7 @@ import java.util.*;
 @Service
 public class CatalogGenerator {
     private static final Logger log = LoggerFactory.getLogger(CatalogGenerator.class);
-    private static final String[] DOMAINS = {"Electronics", "Books", "Clothing", "Home", "Sports", "Beauty"};
-    private static final String[][] SECTIONS = {
-            {"Computers", "Audio", "Cameras", "Accessories", "Smart devices"},
-            {"Fiction", "Science", "History", "Children", "Travel"},
-            {"Shirts", "Jackets", "Shoes", "Trousers", "Accessories"},
-            {"Furniture", "Lighting", "Kitchen", "Storage", "Decor"},
-            {"Cycling", "Running", "Fitness", "Camping", "Swimming"},
-            {"Skin care", "Hair care", "Fragrance", "Makeup", "Wellness"}};
-    private static final String[][] ITEMS = {
-            {"Wireless headphones", "Compact camera", "Portable speaker", "Office monitor"},
-            {"Mystery novel", "Science handbook", "Travel guide", "Illustrated story"},
-            {"Cotton shirt", "Outdoor jacket", "Running shoes", "Everyday trousers"},
-            {"Desk lamp", "Kitchen organiser", "Reading chair", "Storage basket"},
-            {"Fitness band", "Cycling helmet", "Camping mat", "Training bottle"},
-            {"Daily moisturiser", "Gentle shampoo", "Fresh fragrance", "Travel care set"}};
-    private static final String[] QUALITIES = {"Classic", "Essential", "Premium", "Compact", "Eco", "Studio"};
-    private static final String[] BRANDS = {"Northstar", "Evergreen", "Meridian", "Bluebird", "Summit", "Oakwood"};
-    private static final String[] COLOURS = {"Black", "White", "Blue", "Green", "Red", "Grey", "Beige", "Navy", "Brown", "Pink", "Silver", "Gold"};
-    private static final String[] MATERIALS = {"Cotton", "Steel", "Wood", "Glass", "Aluminium", "Leather", "Wool", "Ceramic", "Linen", "Polyester", "Silicone", "Paper"};
-    private static final String[] SHARED = {"brand", "origin", "warranty_months", "refurbished", "colour", "material", "weight", "description"};
-    private static final AttributeType[] TYPES = {AttributeType.DICTIONARY, AttributeType.TEXT, AttributeType.NUMBER,
-            AttributeType.BOOLEAN, AttributeType.DICTIONARY, AttributeType.DICTIONARY, AttributeType.NUMBER, AttributeType.TEXT};
+    private static final String[] DOMAINS = SampleCatalog.DOMAINS;
     private final JdbcTemplate jdbc;
     private final CategoryService categories;
     private final ProductValidator validator;
@@ -58,11 +37,11 @@ public class CatalogGenerator {
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    private record Category(long id, Long parentId, int domain, int depth, String name) {}
+    private record Category(long id, Long parentId, int domain, int depth, String name, int section, String item) {}
     private record Definition(String code, String name, AttributeType type, boolean multi, Long dictionaryId) {}
     private record Metadata(List<Category> categories, List<Category> featured, Map<Long, List<EffectiveAttribute>> effective,
-                            Map<Long, List<Long>> dictionaryIds, Map<Long, Long> membership) {}
-    public record Report(long products, long categories, long attributes, long dictionaryValues,
+                            Map<Long, List<Long>> dictionaryIds, Map<Long, Long> membership, Map<String, SampleCatalog.Spec> specs) {}
+    public record Report(long dictionaries, long products, long categories, long attributes, long dictionaryValues,
                          long productValues, long metadataMillis, long productsMillis, long totalMillis) {}
 
     /** Explicit invocation only. A failed run leaves committed batches intact and cannot be resumed automatically. */
@@ -72,8 +51,8 @@ public class CatalogGenerator {
         Random random = new Random(settings.seed());
         Metadata metadata = transaction.execute(status -> createMetadata(settings, random));
         long metadataMillis = elapsed(started);
-        log.info("Generator metadata: categories={}, attributes={}, dictionary_values={}, elapsed_ms={}",
-                settings.categories(), settings.attributes(), settings.dictionaryValues() + 24, metadataMillis);
+        log.info("Generator metadata: categories={}, attributes={}, dictionaries={}, dictionary_values={}, elapsed_ms={}",
+                settings.categories(), settings.attributes(), metadata.dictionaryIds().size(), metadata.membership().size(), metadataMillis);
         long productsStarted = System.nanoTime();
         long valueCount = 0;
         for (int first = 0; first < settings.products(); first += settings.batchSize()) {
@@ -85,8 +64,8 @@ public class CatalogGenerator {
             log.info("Generator progress: products={}/{}, product_values={}, batch_values={}, batch_ms={}, products_elapsed_ms={}",
                     to, settings.products(), valueCount, count, elapsed(batchStarted), elapsed(productsStarted));
         }
-        Report report = new Report(settings.products(), settings.categories(), settings.attributes(),
-                settings.dictionaryValues() + 24L, valueCount, metadataMillis, elapsed(productsStarted), elapsed(started));
+        Report report = new Report(metadata.dictionaryIds().size(), settings.products(), settings.categories(), settings.attributes(),
+                metadata.membership().size(), valueCount, metadataMillis, elapsed(productsStarted), elapsed(started));
         log.info("Generator completed: {}", report);
         return report;
     }
@@ -105,71 +84,95 @@ public class CatalogGenerator {
         for (int domain = 0; domain < DOMAINS.length; domain++)
             tree.add(insertCategory(DOMAINS[domain], null, domain, 1));
         for (int i = DOMAINS.length; i < settings.categories(); i++) {
-            int domain = i < 6 + settings.maxDepth() - 1 ? 0 : domain(random);
+            int selected = i < 11 ? 0 : (i - 11) % 6;
             Category parent;
             if (i < 6 + settings.maxDepth() - 1) parent = tree.get(i == 6 ? 0 : i - 1);
             else {
-                List<Category> eligible = tree.stream().filter(c -> c.domain() == domain && c.depth() < settings.maxDepth()).toList();
-                parent = eligible.isEmpty() ? null : random.nextDouble() < .35 ? tree.get(domain) : eligible.get(random.nextInt(eligible.size()));
+                var eligible = tree.stream().filter(c -> c.domain() == selected && c.depth() < settings.maxDepth()
+                        && tree.stream().filter(child -> Objects.equals(child.parentId(), c.id())).count() < 5).toList();
+                if (eligible.isEmpty()) eligible = tree.stream().filter(c -> c.domain() == selected && c.depth() < settings.maxDepth()).toList();
+                parent = eligible.isEmpty() ? null : eligible.get(random.nextInt(eligible.size()));
             }
-            String name = SECTIONS[domain][i % 5] + " collection " + String.format(Locale.ROOT, "%03d", i + 1);
-            tree.add(insertCategory(name, parent, domain, parent == null ? 1 : parent.depth() + 1));
+            Long chosenParent = parent == null ? null : parent.id();
+            int siblings = (int) tree.stream().filter(c -> Objects.equals(c.parentId(), chosenParent)).count();
+            int section = parent == null || parent.depth() == 1 ? siblings % 5 : parent.section();
+            String item = parent == null || parent.depth() <= 2 ? SampleCatalog.kind(selected, section, siblings % 5) : parent.item();
+            String name = parent != null && parent.depth() == 1 ? SampleCatalog.section(selected, section) : item;
+            if (parent != null && parent.depth() >= 3) {
+                String[][] uses = {
+                        {"Everyday use","Professional use","Travel use","Studio use","Outdoor use"},
+                        {"Illustrated editions","Hardcover editions","Paperback editions","Large-print editions","Pocket editions"},
+                        {"Everyday wear","Workwear","Outdoor wear","Occasion wear","Travel wear"},
+                        {"Modern style","Traditional style","Minimalist style","Rustic style","Industrial style"},
+                        {"Beginner equipment","Intermediate equipment","Advanced equipment","Competition equipment","Recreational equipment"},
+                        {"Daily care","Professional care","Travel sizes","Sensitive formulas","Gift collections"}};
+                name = parent.depth() == 3 ? uses[selected][siblings % 5]
+                        : parent.depth() == 4 ? new String[]{"Essentials","Signature line","Studio line","Heritage line","Limited editions"}[siblings % 5]
+                        : new String[]{"Starter kits","Single items","Twin packs","Accessory bundles","Gift sets"}[siblings % 5];
+                if (selected == 0 && parent.depth() == 3 && item.equals("Laptops") && siblings == 0) name = "Gaming laptops";
+            }
+            String base = name;
+            int variant = 1;
+            while (true) {
+                String candidate = name;
+                Long parentId = parent == null ? null : parent.id();
+                if (tree.stream().noneMatch(c -> Objects.equals(c.parentId(), parentId) && c.name().equals(candidate))) break;
+                name = base + " - " + new String[]{"Everyday range", "Travel range", "Premium range", "Studio range", "Heritage range"}[(variant - 1) % 5] + (variant > 5 ? " " + ((variant - 1) / 5 + 1) : "");
+                variant++;
+            }
+            tree.add(insertCategory(name, parent, selected, parent == null ? 1 : parent.depth() + 1, section, item));
         }
-        long brands = insertDictionary("Brands");
-        long colours = insertDictionary("Colours");
-        long materials = insertDictionary("Materials");
-        jdbc.update("""
-                insert into dictionary_value(dictionary_id,value)
-                select ?, (array['Northstar','Evergreen','Meridian','Bluebird','Summit','Oakwood'])[1 + mod(n - 1, 6)]
-                    || ' Brand ' || lpad(cast(n as text),8,'0') from generate_series(1,?) n
-                """, brands, settings.dictionaryValues());
-        for (String colour : COLOURS) jdbc.update("insert into dictionary_value(dictionary_id,value) values (?,?)", colours, colour);
-        for (String material : MATERIALS) jdbc.update("insert into dictionary_value(dictionary_id,value) values (?,?)", materials, material);
         Map<Long, List<Long>> dictionaryIds = new HashMap<>();
         Map<Long, Long> membership = new HashMap<>();
-        for (Long dictionary : List.of(brands, colours, materials)) {
-            List<Long> ids = jdbc.queryForList("select id from dictionary_value where dictionary_id=? order by id", Long.class, dictionary);
-            dictionaryIds.put(dictionary, ids);
-            ids.forEach(id -> membership.put(id, dictionary));
-        }
+        Map<String, SampleCatalog.Spec> specs = new HashMap<>();
+        long brands = insertDictionary("Manufacturers and publishers");
+        jdbc.update("""
+                insert into dictionary_value(dictionary_id,value)
+                select ?, (array['Amber','Blue','Cedar','Dawn','Elm','Fern','Golden','Harbour','Ivory','Juniper',
+                    'Maple','North','Oak','Pine','River','Silver','Stone','Sun','Willow','Woodland'])[1 + mod(n - 1,20)]
+                    || ' ' || (array['Brook','Cloud','Cove','Creek','Dale','Field','Forest','Garden','Glen','Grove',
+                    'Harbour','Haven','Hill','Lake','Leaf','Meadow','Mill','Moon','Park','Peak','Ridge','Shore','Spring','Vale','Wood'])[1 + mod((n - 1) / 20,25)]
+                    || ' ' || (array['Atlas','Beacon','Crown','Discovery','Echo','Focus','Horizon','Origin','Pioneer','Vista'])[1 + mod((n - 1) / 500,10)]
+                    || ' ' || (array['Works','House','Studio','Company','Workshop','Collective','Design','Industries','Trading','Partners'])[1 + mod((n - 1) / 5000,10)]
+                    || case when n > 50000 then ' International ' || cast((n - 1) / 50000 as text) else '' end
+                from generate_series(1,?) n
+                """, brands, settings.dictionaryValues());
         List<Definition> definitions = new ArrayList<>();
         List<Object[]> rows = new ArrayList<>();
         for (int i = 0; i < settings.attributes(); i++) {
-            int domain = Math.floorMod(i - 8, 6);
-            AttributeType type = i < 8 ? TYPES[i] : AttributeType.values()[(i - 8) % 4];
-            boolean multi = i == 4 || i == 5 || i >= 8 && i % 7 == 0;
-            Long dictionary = type != AttributeType.DICTIONARY ? null : i == 4 ? colours : i == 5 ? materials : brands;
-            String code = i < 8 ? SHARED[i] : DOMAINS[domain].toLowerCase(Locale.ROOT) + "_detail_" + i;
-            String name = i < 8 ? SHARED[i].replace('_', ' ') :
-                    DOMAINS[domain] + " " + switch (type) {
-                        case TEXT -> "feature";
-                        case NUMBER -> "measurement";
-                        case BOOLEAN -> "certification";
-                        case DICTIONARY -> "collection";
-                    } + " " + i;
+            SampleCatalog.Spec spec = SampleCatalog.spec(i);
+            specs.put(spec.code(), spec);
+            AttributeType type = spec.type();
+            boolean multi = spec.multi();
+            Long dictionary = null;
+            if (type == AttributeType.DICTIONARY) {
+                if (spec.name().equals("Brand")) dictionary = brands;
+                else {
+                    dictionary = insertDictionary(DOMAINS[spec.domain()] + " " + spec.name());
+                    for (String value : spec.choices()) jdbc.update("insert into dictionary_value(dictionary_id,value) values (?,?)", dictionary, value);
+                }
+            }
+            String code = spec.code();
+            String name = spec.name();
             Definition definition = new Definition(code, name, type, multi, dictionary);
             definitions.add(definition);
             rows.add(new Object[]{code, name, type.name(), multi, dictionary});
         }
         jdbc.batchUpdate("insert into attribute(code,name,type,multi_valued,dictionary_id) values (?,?,?,?,?)",
                 rows, new int[]{Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.BOOLEAN, Types.BIGINT});
-        List<Object[]> assignments = new ArrayList<>();
-        for (int i = 0; i < definitions.size(); i++) {
-            var definition = definitions.get(i);
-            if (i < 8) {
-                for (int domain = 0; domain < 6; domain++)
-                    assignments.add(new Object[]{tree.get(domain).id(), definition.code(), i == 0 || i == 1 || i == 3 || i == 4});
-            } else {
-                int domain = (i - 8) % 6;
-                // Base domain definitions are shared by descendants; extra definitions are attached deeper.
-                var candidates = tree.stream().filter(c -> c.domain() == domain && c.parentId() != null).toList();
-                Category assigned = (i - 8) / 6 < 16 || candidates.isEmpty() ? tree.get(domain) : candidates.get(random.nextInt(candidates.size()));
-                assignments.add(new Object[]{assigned.id(), definition.code(), i % 11 == 0});
-            }
+        for (long dictionary : jdbc.queryForList("select id from dictionary order by id", Long.class)) {
+            var ids = jdbc.queryForList("select id from dictionary_value where dictionary_id=? order by id", Long.class, dictionary);
+            dictionaryIds.put(dictionary, ids);
+            ids.forEach(id -> membership.put(id, dictionary));
         }
-        for (Category category : tree) if (category.parentId() != null) {
-            // Required-OR example: descendants cannot weaken the inherited colour requirement.
-            assignments.add(new Object[]{category.id(), "colour", false});
+        List<Object[]> assignments = new ArrayList<>();
+        for (Definition definition : definitions) {
+            var spec = specs.get(definition.code());
+            for (Category category : tree) {
+                if (category.domain() != spec.domain()) continue;
+                if (spec.section() == -1 && category.parentId() == null || spec.section() == category.section() && category.depth() == 3 && SampleCatalog.applies(spec, category.item()))
+                    assignments.add(new Object[]{category.id(), definition.code(), spec.code().equals(DOMAINS[spec.domain()].toLowerCase(Locale.ROOT) + "_" + new String[]{"model","author","size","brand","brand","brand"}[spec.domain()]) || definition.type() == AttributeType.BOOLEAN});
+            }
         }
         jdbc.batchUpdate("insert into category_attribute(category_id,attribute_code,required) values (?,?,?)",
                 assignments, new int[]{Types.BIGINT, Types.VARCHAR, Types.BOOLEAN});
@@ -181,7 +184,7 @@ public class CatalogGenerator {
             featured.add(tree.stream().filter(c -> c.domain() == selected)
                     .max(Comparator.comparingInt(Category::depth).thenComparingLong(Category::id)).orElseThrow());
         }
-        return new Metadata(tree, featured, categories.getEffectiveAttributes(categoryIds), dictionaryIds, membership);
+        return new Metadata(tree, featured, categories.getEffectiveAttributes(categoryIds), dictionaryIds, membership, specs);
     }
 
     private long createProducts(GeneratorSettings settings, Metadata metadata, Random random, int from, int to) {
@@ -195,7 +198,7 @@ public class CatalogGenerator {
             int domain = category.domain();
             ProductStatus status = i % 3 == 0 ? ProductStatus.DRAFT : ProductStatus.ACTIVE;
             String ean = String.format(Locale.ROOT, "%013d", i + 1L);
-            String name = QUALITIES[random.nextInt(QUALITIES.length)] + " " + ITEMS[domain][random.nextInt(4)] + " " + (i + 1);
+            String name = new String[]{"Orion", "Silverleaf", "Harbour", "Forma", "Trailway", "Botanical"}[domain] + " " + category.item() + " " + (i + 1);
             List<EffectiveAttribute> definitions = metadata.effective().get(category.id());
             List<ProductValueInput> inputs = new ArrayList<>();
             int goal = status == ProductStatus.ACTIVE ? 17 + random.nextInt(8) : 14 + random.nextInt(9);
@@ -229,20 +232,24 @@ public class CatalogGenerator {
     private List<ProductValueInput> sample(EffectiveAttribute definition, Metadata metadata, Random random, int product, int count) {
         List<ProductValueInput> result = new ArrayList<>();
         Set<Long> used = new HashSet<>();
-        for (int i = 0; i < count; i++) {
+        var spec = metadata.specs().get(definition.code());
+        List<String> textChoices = new ArrayList<>(List.of(spec.choices()));
+        if (definition.type() == AttributeType.TEXT) Collections.shuffle(textChoices, random);
+        int available = definition.type() == AttributeType.DICTIONARY ? metadata.dictionaryIds().get(definition.dictionaryId()).size()
+                : definition.type() == AttributeType.TEXT ? textChoices.size() : count;
+        for (int i = 0; i < Math.min(count, available); i++) {
             String text = null;
             BigDecimal number = null;
             Boolean bool = null;
             Long dictionary = null;
             switch (definition.type()) {
-                case TEXT -> text = definition.code().equals("origin") ? new String[]{"Poland", "Germany", "France", "Italy", "Japan"}[random.nextInt(5)]
-                        : definition.name() + " " + QUALITIES[random.nextInt(QUALITIES.length)] + " " + (product + i + 1);
-                case NUMBER -> number = random.nextInt(10) == 0 ? BigDecimal.ZERO : BigDecimal.valueOf(random.nextInt(100_000), 2);
+                case TEXT -> text = textChoices.get(i);
+                case NUMBER -> number = SampleCatalog.number(metadata.specs().get(definition.code()), random);
                 case BOOLEAN -> bool = random.nextBoolean();
                 case DICTIONARY -> {
                     var choices = metadata.dictionaryIds().get(definition.dictionaryId());
                     do {
-                        int bound = random.nextDouble() < .8 ? Math.min(10, choices.size()) : choices.size();
+                        int bound = random.nextDouble() < .8 ? Math.min(choices.size() > 10 ? 10 : 2, choices.size()) : choices.size();
                         dictionary = choices.get(random.nextInt(bound));
                     } while (!used.add(dictionary));
                 }
@@ -253,9 +260,12 @@ public class CatalogGenerator {
     }
 
     private Category insertCategory(String name, Category parent, int domain, int depth) {
+        return insertCategory(name, parent, domain, depth, -1, SampleCatalog.kind(domain, 0, 0));
+    }
+    private Category insertCategory(String name, Category parent, int domain, int depth, int section, String item) {
         Long parentId = parent == null ? null : parent.id();
         long id = jdbc.queryForObject("insert into category(name,parent_id) values (?,?) returning id", Long.class, name, parentId);
-        return new Category(id, parentId, domain, depth, name);
+        return new Category(id, parentId, domain, depth, name, section, item);
     }
     private long insertDictionary(String name) {
         return jdbc.queryForObject("insert into dictionary(name) values (?) returning id", Long.class, name);
