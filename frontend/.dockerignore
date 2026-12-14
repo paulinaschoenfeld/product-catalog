@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.idea/
+.git/
+.env
+.env.*
+*.log
+*.tsbuildinfo

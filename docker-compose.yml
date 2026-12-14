@@ -1,3 +1,13 @@
+x-backend-image: &backend-image
+  image: ${COMPOSE_PROJECT_NAME:-product-catalog}-backend:local
+  build:
+    context: ./backend
+
+x-database-environment: &database-environment
+  DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-product_catalog}
+  DB_USER: ${DB_USER:-catalog_user}
+  DB_PASSWORD: ${DB_PASSWORD:-catalog_password}
+
 services:
   postgres:
     image: postgres:17
@@ -6,7 +16,7 @@ services:
       POSTGRES_USER: ${DB_USER:-catalog_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-catalog_password}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +24,55 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  backend:
+    <<: *backend-image
+    environment:
+      <<: *database-environment
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/categories"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      API_PROXY_READ_TIMEOUT: ${API_PROXY_READ_TIMEOUT:-600s}
+      API_PROXY_SEND_TIMEOUT: ${API_PROXY_SEND_TIMEOUT:-600s}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  generator:
+    <<: *backend-image
+    profiles: ["tools"]
+    environment:
+      <<: *database-environment
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:-}
+    command:
+      - --spring.profiles.active=generate
+      - --generator.dataset=${GENERATOR_DATASET:-small}
+      - --generator.seed=${GENERATOR_SEED:-42}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   postgres_data:

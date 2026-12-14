@@ -737,15 +737,106 @@ This structure keeps both application layers independently maintainable while si
 
 ## 12. Running the Application
 
-The intended startup command is:
+Start Docker Desktop, then run from the repository root:
 
-`docker compose up --build`
+```powershell
+docker compose up --build
+```
 
-Docker Compose will be responsible for starting the required application services and PostgreSQL database.
+Open http://localhost:3000. Compose builds the backend with Java 21 and the Maven
+Wrapper, and the frontend with Node 24, `npm ci` and Vite. The runtime images contain
+the packaged JAR (running as a non-root user) and Nginx with static assets.
+Testcontainers tests are excluded from image builds and run separately.
 
-Database migrations will be managed by Flyway.
+PostgreSQL must become healthy before the backend starts. Flyway applies migrations
+and Hibernate validates the schema; frontend startup waits for a database-backed
+backend healthcheck. Nginx serves SPA routes, including direct product-edit URLs,
+and forwards `/api` paths, query strings and HTTP errors to `backend:8080`.
+Proxy idle timeouts default to 600 seconds for synchronous bulk operations;
+requests are not automatically retried by Nginx.
 
-Detailed instructions, environment configuration, application URLs, test commands, and data generation commands will be added once the implementation is available.
+The existing `postgres_data` named volume is retained. Start only the development
+database with `docker compose up -d postgres`. Stop the application with
+`docker compose down`; this preserves database data. Do not add `-v`.
+`docker compose stop` also stops services while retaining their containers.
+
+Optional settings are listed in `.env.example`; copy it to `.env` to override
+defaults. `POSTGRES_PORT`, `BACKEND_PORT` and `FRONTEND_PORT` default to 5432, 8080
+and 3000, bound to loopback. `DB_NAME`, `DB_USER` and `DB_PASSWORD` configure both
+the database and application. The internal JDBC URL always uses `postgres:5432`;
+the host development `DB_URL` is intentionally not inherited by Compose.
+PostgreSQL initialization variables apply only when its data directory is empty;
+changing `DB_NAME` does not create another database in an existing volume.
+`JAVA_TOOL_OPTIONS` configures the backend/generator JVM. Proxy timeout settings
+use Nginx duration syntax, for example `600s`.
+
+Data generation is explicit. The `generator` service is in the `tools` profile,
+is excluded from normal startup, runs without an HTTP server and exits after
+completion. Use an empty database and stop application writers first:
+
+```powershell
+docker compose stop frontend backend
+docker compose up -d postgres
+docker compose run --rm --build generator
+docker compose up --build
+```
+
+The default dataset is SMALL with seed 42. For FULL, replace the generator command
+with the following command **on a separate empty database**:
+
+```powershell
+docker compose run --rm --build generator --spring.profiles.active=generate --generator.dataset=full --generator.seed=42
+```
+
+Alternatively set `GENERATOR_DATASET=full` and `GENERATOR_SEED` in `.env`.
+The existing generator refuses nonempty domain tables without removing data.
+A failed generation can leave committed batches; do not retry without inspecting
+the database. Generation never runs automatically when the application restarts.
+
+Use a distinct project and free ports for an isolated installation, leaving the
+default project's volume and existing databases untouched. PowerShell example:
+
+```powershell
+$env:POSTGRES_PORT = '55433'
+$env:BACKEND_PORT = '18080'
+$env:FRONTEND_PORT = '3001'
+$env:DB_NAME = 'product_catalog_compose_smoke'
+docker compose -p pc-compose-check-20261214 up --build -d --wait --wait-timeout 240
+# Empty installation: stop writers, then generate SMALL explicitly.
+docker compose -p pc-compose-check-20261214 stop frontend backend
+docker compose -p pc-compose-check-20261214 run --rm --build generator
+docker compose -p pc-compose-check-20261214 up -d --wait --wait-timeout 240
+# Open http://localhost:3001. Stop without deleting its isolated volume:
+docker compose -p pc-compose-check-20261214 down
+```
+
+Use the same project name and settings for subsequent commands. Choose another
+project name for another fresh volume. The shell variables above remain active
+in that PowerShell session; use a new session for the default configuration.
+
+Run checks separately from Docker builds:
+
+```powershell
+Set-Location backend
+.\mvnw.cmd test
+Set-Location ../frontend
+npm.cmd ci
+npm.cmd run format:check
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test
+npm.cmd run build
+```
+
+Compose verification used a fresh `pc-compose-check-20261214` project and its own
+volume on ports 55433/18080/3001. Flyway V1, SMALL generation (2,000 products),
+combined API filters, proxy HTTP 201/400/404/409 responses, direct edit navigation,
+reload and browser form submission passed. The 2,001 products (including one
+created draft) and the saved product's version/timestamp survived service restart
+and container recreation. FULL invocation was checked only for refusal on a
+nonempty database; a full dataset was not generated in this verification. All
+54 backend and 121 frontend tests passed, along with frontend formatting,
+typecheck, lint and build. The existing Vite chunk-size warning remains.
 
 ## 13. Scope and Trade-offs
 
@@ -1789,7 +1880,7 @@ These changes remain part of the uncommitted validation/UX iteration.
 - [x] Category change data loss warning.
 - [x] Frontend bulk operations.
 - [ ] Performance verification.
-- [ ] Full application Docker Compose setup.
+- [x] Full application Docker Compose setup.
 - [ ] Final documentation review.
 
 
