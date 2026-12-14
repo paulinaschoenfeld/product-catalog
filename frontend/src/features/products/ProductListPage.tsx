@@ -161,8 +161,8 @@ export const ProductListPage = () => {
                     onSortChange={list.changeSort}
                     loading={query.isFetching}
                     stale={query.isPlaceholderData}
-                    selectionModel={selection.gridModel}
-                    onSelectionChange={selection.changeGrid}
+                    selectionModel={selection.rowSelectionModel}
+                    onSelectionChange={selection.changeRowSelection}
                     selectionDisabled={!ready}
                     filteredSelection={selection.selection.mode === 'FILTERED'}
                 />

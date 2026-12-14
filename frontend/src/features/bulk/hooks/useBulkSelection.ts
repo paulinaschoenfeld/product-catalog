@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { GridRowSelectionModel } from '@mui/x-data-grid';
+import type { RowSelectionModel } from '../types/bulk';
 import type { ListParams } from '../../products/types/list';
 import type { Selection } from '../types/bulk';
 import { actualFilter, selectionCount } from '../utils/bulk';
@@ -11,7 +11,7 @@ export const useBulkSelection = (params: ListParams, visibleEans: string[], read
     if (state.key !== filterKey) setState({ key: filterKey, selection: empty() });
     const selection = state.key === filterKey ? state.selection : empty();
     const setSelection = (selection: Selection) => setState({ key: filterKey, selection });
-    const gridModel = useMemo<GridRowSelectionModel>(
+    const rowSelectionModel = useMemo<RowSelectionModel>(
         () => ({
             type: 'include',
             ids: new Set(selection.mode === 'EXPLICIT' ? selection.eans : visibleEans),
@@ -22,13 +22,13 @@ export const useBulkSelection = (params: ListParams, visibleEans: string[], read
         filterKey,
         selection,
         count: selectionCount(selection),
-        gridModel,
+        rowSelectionModel,
         clear: () => setSelection(empty()),
         selectAll: (estimatedCount: number) => {
             if (ready)
                 setSelection({ mode: 'FILTERED', filter: actualFilter(params), estimatedCount });
         },
-        changeGrid: (model: GridRowSelectionModel) => {
+        changeRowSelection: (model: RowSelectionModel) => {
             if (!ready || selection.mode === 'FILTERED' || model.type !== 'include') return;
             setSelection({ mode: 'EXPLICIT', eans: [...model.ids].map(String) });
         },

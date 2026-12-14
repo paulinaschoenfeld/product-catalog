@@ -30,3 +30,8 @@ export interface BulkUpdateResponse {
         examples: string[];
     }[];
 }
+
+export interface RowSelectionModel {
+    type: 'include';
+    ids: Set<string>;
+}

@@ -7,7 +7,7 @@ const colours = {
     ink: '#17243b',
     secondaryText: '#526077',
     border: '#dde3ed',
-    gridHeader: '#f5f7fb',
+    tableHeader: '#f5f7fb',
 };
 
 export const theme = createTheme({
@@ -30,7 +30,7 @@ export const theme = createTheme({
             styleOverrides: { outlined: { borderColor: colours.border, backgroundImage: 'none' } },
         },
         MuiTableCell: {
-            styleOverrides: { head: { backgroundColor: colours.gridHeader, fontWeight: 600 } },
+            styleOverrides: { head: { backgroundColor: colours.tableHeader, fontWeight: 600 } },
         },
     },
 });

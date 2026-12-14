@@ -15,7 +15,8 @@ import {
     Tooltip,
     Typography,
 } from '@mui/material';
-import type { GridPaginationModel, GridSortModel, GridRowSelectionModel } from '@mui/x-data-grid';
+import type { TablePaginationModel, TableSortModel } from '../types/table';
+import type { RowSelectionModel } from '../../bulk/types/bulk';
 import type { Page } from '../../../types/api';
 import type { ProductListItem } from '../../../types/product';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
@@ -24,14 +25,14 @@ import { stickyMedia } from '../../../shared/hooks/useStickyHeight';
 import { Completeness } from './Completeness';
 interface ProductTableProps {
     data: Page<ProductListItem>;
-    paginationModel: GridPaginationModel;
-    sortModel: GridSortModel;
-    onPaginationChange: (model: GridPaginationModel) => void;
-    onSortChange: (model: GridSortModel) => void;
+    paginationModel: TablePaginationModel;
+    sortModel: TableSortModel;
+    onPaginationChange: (model: TablePaginationModel) => void;
+    onSortChange: (model: TableSortModel) => void;
     loading: boolean;
     stale: boolean;
-    selectionModel?: GridRowSelectionModel;
-    onSelectionChange?: (model: GridRowSelectionModel) => void;
+    selectionModel?: RowSelectionModel;
+    onSelectionChange?: (model: RowSelectionModel) => void;
     selectionDisabled?: boolean;
     filteredSelection?: boolean;
 }
@@ -131,6 +132,15 @@ export const ProductTable = ({
                             {columns.map(([field, label]) => (
                                 <TableCell
                                     key={field}
+                                    aria-sort={
+                                        field === 'name' || field === 'updatedAt'
+                                            ? sortModel[0]?.field === field
+                                                ? sortModel[0].sort === 'asc'
+                                                    ? 'ascending'
+                                                    : 'descending'
+                                                : 'none'
+                                            : undefined
+                                    }
                                     onClick={
                                         field === 'name' || field === 'updatedAt'
                                             ? () =>

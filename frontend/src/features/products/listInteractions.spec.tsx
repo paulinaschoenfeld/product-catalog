@@ -107,7 +107,7 @@ it('restores collapsed preference and counts dictionary pairs as one filter', as
     expect(screen.getByText('3 active filters')).toBeInTheDocument();
 });
 
-it('keeps pages 2 and 3 after real Data Grid pagination events and refetches', async () => {
+it('keeps pages 2 and 3 after table pagination events and refetches', async () => {
     renderList();
     await screen.findByText('Product 1');
     fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
@@ -120,6 +120,21 @@ it('keeps pages 2 and 3 after real Data Grid pagination events and refetches', a
     fireEvent.click(screen.getByRole('button', { name: 'Go to previous page' }));
     await screen.findByText('Product 21');
     expect(screen.getByTestId('location')).toHaveTextContent('page=2');
+});
+
+it('exposes the active sort direction on sortable table headers', async () => {
+    renderList();
+    await screen.findByText('Product 1');
+    const name = screen.getByRole('columnheader', { name: 'Product name' });
+    const modified = screen.getByRole('columnheader', { name: 'Last modified' });
+    expect(name).toHaveAttribute('aria-sort', 'ascending');
+    expect(modified).toHaveAttribute('aria-sort', 'none');
+    expect(screen.getByRole('columnheader', { name: 'EAN' })).not.toHaveAttribute('aria-sort');
+    fireEvent.click(name);
+    await waitFor(() => expect(name).toHaveAttribute('aria-sort', 'descending'));
+    fireEvent.click(modified);
+    await waitFor(() => expect(modified).toHaveAttribute('aria-sort', 'ascending'));
+    expect(name).toHaveAttribute('aria-sort', 'none');
 });
 
 it('ignores identical sorting callbacks instead of resetting a selected page', async () => {

@@ -62,7 +62,6 @@ class GeneratorTests {
         assertThat(((Number) results.get(2).getFirst().get("cycles")).intValue()).isZero();
         assertThat(results.get(5).stream().filter(row -> row.get("status").equals("DRAFT"))
                 .map(row -> row.get("populated")).distinct().count()).isGreaterThan(1);
-        System.out.println("Measured isolated generator fixture: " + report);
         assertThat(jdbc.queryForObject("select count(*) from attribute where code !~ '^[a-z][a-z0-9_]*$' or name !~ '^[A-Z]'", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from category where name like '%collection%'", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from category_attribute ca join attribute a on a.code=ca.attribute_code join category c on c.id=ca.category_id where c.parent_id is null and a.code not like lower(c.name)||'_%'", Integer.class)).isZero();
@@ -140,15 +139,6 @@ class GeneratorTests {
                 order by split_part(path,' / ',1),ean
                 """);
         assertThat(examples).hasSize(6);
-        for (var example : examples) {
-            System.out.println("Generated example: " + example);
-            System.out.println(jdbc.queryForList("""
-                    select a.name,coalesce(v.text_value,v.number_value::text,v.boolean_value::text,d.value) value
-                    from product_attribute v join attribute a on a.code=v.attribute_code
-                    left join dictionary_value d on d.id=v.dictionary_value_id
-                    where v.product_ean=? order by a.code limit 6
-                    """, example.get("ean")));
-        }
     }
 
     @Test

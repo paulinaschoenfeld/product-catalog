@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
+import type { TablePaginationModel, TableSortModel } from '../types/table';
 import { changeFilters, defaults, parseParams, serializeParams } from '../utils/listParams';
 import type { ListParams } from '../types/list';
 
@@ -27,16 +27,15 @@ export const useProductListParams = () => {
         [state, setParams],
     );
 
-    const paginationModel = useMemo<GridPaginationModel>(
+    const paginationModel = useMemo<TablePaginationModel>(
         () => ({
             page: state.page,
             pageSize: state.size,
         }),
         [state.page, state.size],
     );
-    // MUI 9 treats a new sort-model reference as a sorting event, including its page reset.
 
-    const sortModel = useMemo<GridSortModel>(
+    const sortModel = useMemo<TableSortModel>(
         () => [
             {
                 field: state.sort,
@@ -47,7 +46,7 @@ export const useProductListParams = () => {
     );
 
     const changePagination = useCallback(
-        (model: GridPaginationModel) => {
+        (model: TablePaginationModel) => {
             if (model.page === state.page && model.pageSize === state.size) return;
             setParams(
                 serializeParams({
@@ -61,7 +60,7 @@ export const useProductListParams = () => {
     );
 
     const changeSort = useCallback(
-        (model: GridSortModel) => {
+        (model: TableSortModel) => {
             const sort = model[0]?.field === 'updatedAt' ? 'updatedAt' : 'name';
             const direction = model[0]?.sort === 'desc' ? 'desc' : 'asc';
             if (sort === state.sort && direction === state.direction) return;
